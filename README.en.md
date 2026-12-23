@@ -11,15 +11,15 @@ This project does not include the game itself. All game-related assets and copyr
 ## Features
 
 - **Fast Fishing**: hold the action key to always succeed and skip the bobber and direction checks; disable it to restore the original fishing flow.
-- **Mylne Movement Speed Multiplier**: 1.0–5.0 with one decimal place, applied immediately.
-- **Global Game Time Multiplier**: 0.5–5.0 with one decimal place, applied to global game time without affecting pause or menus.
+- **Mylne Movement Speed Multiplier**: 1.0–5.0, applied immediately.
+- **Global Game Time Multiplier**: 0.5–5.0, applied to global game time without affecting pause or menus.
 - **Mylne Attribute Editing**: HP, Food and TP support changing only the maximum; Attack, Defense, Agility, Luck, AP, Level and EXP can be edited. EXP shows the amount needed for the next level and provides an add-EXP action.
 - **All Items**: browse by category, search, choose an amount and add items; hover to see item descriptions.
 - **Currency Editing**: enter Acorn and Silver Coin amounts on the first page to set them directly.
-- **Infinite Holy Water**: keeps the Holy Water effect active while enabled; after disabling, disconnecting or exiting, it remains for 5 seconds.
+- **Infinite Holy Water**: keeps the Holy Water effect active while enabled; after disabling, it remains for 5 seconds.
 - **Game Window Maximize**: click "Unlock Max" to switch to windowed mode, unlock the maximize button and maximize immediately; changing in-game display settings restores normal behavior.
 - **Multi-language UI**: built-in Simplified Chinese, Traditional Chinese, English, Japanese and Korean; click the top-right button to cycle languages, and the last choice is remembered.
-- **Auto Connect & Title Suffix**: attempts to connect once on startup; while connected, the game window title shows the current language's "✦ Cast Magic!" suffix.
+- **Auto Connect & Title Suffix**: attempts to connect once on startup; while connected, the game window title shows the current language's "✦ Cast Magic!" suffix, indicating a successful connection.
 - **GitHub & Version Check**: a GitHub repository button and a version status box are available in the top-right corner, automatically checking the latest Release.
 - **Logging**: creates `MarchenForestTrainer.log` next to the trainer to record actions and errors.
 
