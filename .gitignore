@@ -1,0 +1,21 @@
+# 构建产物与本地工具链
+/build/
+/build_*/
+/tools/
+/research/
+/release/
+
+# 仅用于本次会话的内部测试工具
+/src/UiSnap/
+/src/Harness/
+
+# 运行日志和本地状态
+*.log
+*.ini
+*.tmp
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
