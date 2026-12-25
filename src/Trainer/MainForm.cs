@@ -16,6 +16,8 @@ namespace MarchenTrainer
     public class MainForm : Form
     {
         const string RuntimeVersion = "runtime_v15";
+        const int AcornCurrencyId = 0;
+        const int SilverCurrencyId = 2;
         const string RepoUrl = "https://github.com/QiuHuang2077/marchen-forest-trainer";
         class TextBinding { public Control Control; public string Key; }
         readonly List<TextBinding> textBindings = new List<TextBinding>();
@@ -739,7 +741,7 @@ namespace MarchenTrainer
             numAcorn.Maximum = 999999999;
             numAcorn.Location = new Point(68, 20);
             numAcorn.Size = new Size(130, 28);
-            numAcorn.ValueChanged += delegate { if (!suppressEvents && !syncingMoney) ApplyCurrency(0, numAcorn); };
+            numAcorn.ValueChanged += delegate { if (!suppressEvents && !syncingMoney) ApplyCurrency(AcornCurrencyId, numAcorn); };
             gCurrency.Controls.Add(numAcorn);
             Label lCoin = new Label();
             lblCoin = lCoin;
@@ -753,7 +755,7 @@ namespace MarchenTrainer
             numCoin.Maximum = 999999999;
             numCoin.Location = new Point(282, 20);
             numCoin.Size = new Size(130, 28);
-            numCoin.ValueChanged += delegate { if (!suppressEvents && !syncingMoney) ApplyCurrency(1, numCoin); };
+            numCoin.ValueChanged += delegate { if (!suppressEvents && !syncingMoney) ApplyCurrency(SilverCurrencyId, numCoin); };
             gCurrency.Controls.Add(numCoin);
 
             footMain = new Label();
@@ -1003,8 +1005,8 @@ namespace MarchenTrainer
                 foreach (CurrencyInfo c in list)
                 {
                     decimal v = Math.Max(0m, Math.Min(999999999m, (decimal)c.Value));
-                    if (c.Id == 0) numAcorn.Value = v;
-                    else if (c.Id == 1) numCoin.Value = v;
+                    if (c.Id == AcornCurrencyId) numAcorn.Value = v;
+                    else if (c.Id == SilverCurrencyId) numCoin.Value = v;
                 }
                 syncingMoney = false;
                 Diag.Log("Currencies loaded: " + list.Count);
