@@ -24,9 +24,8 @@ namespace MarchenTrainer
         string connectionStatusKey = "status.unconnected";
         int versionCheckState = 0;
         string latestVersionText = null;
-        FlatIconButton btnLang, btnGithub;
-        RainbowIconButton btnBili;
-        Bitmap biliBitmap, flagZhBitmap, flagTwBitmap, flagEnBitmap, flagJaBitmap, flagKoBitmap, githubBitmap;
+        FlatIconButton btnLang, btnGithub, btnRickroll;
+        Bitmap rickrollBitmap, flagZhBitmap, flagTwBitmap, flagEnBitmap, flagJaBitmap, flagKoBitmap, githubBitmap;
         ScrollingLabel lblVersion;
         int connectedPid = 0;
         readonly HelperClient client = new HelperClient();
@@ -36,6 +35,11 @@ namespace MarchenTrainer
         bool syncingMove;
         bool syncingTime;
         bool syncingMoney;
+        volatile bool pingInFlight;
+        volatile bool currencyLoading;
+        volatile bool statusLoading;
+        volatile bool catalogLoading;
+        string pendingAttrMessage;
 
         Label lblConnection;
         Label lblMoveLabel, lblMoveSuffix, lblTimeLabel, lblTimeSuffix;
@@ -45,11 +49,11 @@ namespace MarchenTrainer
         CheckBox chkTopMost;
         CheckBox chkFastFish;
         CheckBox chkHolyWater;
-        NumericUpDown numMove;
-        NumericUpDown numTime;
-        NumericUpDown numAcorn;
-        NumericUpDown numCoin;
-        NumericUpDown numQty;
+        ThemedNumericBox numMove;
+        ThemedNumericBox numTime;
+        ThemedNumericBox numAcorn;
+        ThemedNumericBox numCoin;
+        ThemedNumericBox numQty;
         ComboBox cboCategory;
         ItemGridControl itemGrid;
         Panel pageHost;
@@ -67,11 +71,13 @@ namespace MarchenTrainer
         bool catalogRequested;
         bool attrLoaded;
         Panel tabMain, tabAttr, tabItem;
-        GroupBox gFish, gMove, gTime;
-        GroupBox gHoly, gCurrency;
-        Label footMain;
+        ThemedCard gFish, gMove, gTime;
+        ThemedCard gHoly, gCurrency;
+        ThemedFootnote footMain;
+        RoundedPanel tabTrack;
+        RoundedPanel attrHeadBg, itemHeadBg;
         Button btnRefreshAttrs, btnReloadItems;
-        TextBox txtSearch;
+        ThemedTextBox txtSearch;
         Label lblItemStatus;
         Label lblAttrStatus;
         Label lblMoveNow;
@@ -94,9 +100,20 @@ namespace MarchenTrainer
             healthTimer.Interval = 1000;
             healthTimer.Tick += delegate
             {
-                if (busy || !client.Connected) return;
-                if (!client.Ping()) { HandleConnectionLost(); }
-                else if (connectedPid > 0) ApplyGameTitleSuffix();
+                if (busy || !client.Connected || pingInFlight) return;
+                pingInFlight = true;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    bool ok = false;
+                    try { ok = client.Ping(); } catch { }
+                    Ui(delegate
+                    {
+                        pingInFlight = false;
+                        if (!client.Connected) return;
+                        if (!ok) HandleConnectionLost();
+                        else if (connectedPid > 0) ApplyGameTitleSuffix();
+                    });
+                });
             };
             healthTimer.Start();
             this.Shown += delegate
@@ -113,9 +130,11 @@ namespace MarchenTrainer
                 }
                 this.Invalidate(true);
                 this.Update();
-                if (btnBili != null) btnBili.BringToFront();
+                if (btnRickroll != null) btnRickroll.BringToFront();
                 if (btnLang != null) btnLang.BringToFront();
                 if (btnGithub != null) btnGithub.BringToFront();
+                if (tabTrack != null) tabTrack.SendToBack();
+                if (tabMain != null) tabMain.BringToFront();
                 StartVersionCheck();
                 if (!DisableAutoConnect) BeginInvoke(new Action(delegate { ConnectGame(true); }));
             };
@@ -131,11 +150,12 @@ namespace MarchenTrainer
             ClientSize = new Size(1024, 576);
             MinimumSize = new Size(1024, 576);
             MaximumSize = new Size(1024, 576);
-            Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Regular, GraphicsUnit.Pixel);
-            BackColor = Color.FromArgb(235, 243, 246);
+            Font = Theme.BodyFont;
+            ForeColor = Theme.Text;
+            BackColor = Theme.PageFallback;
             bgBitmap = LoadEmbeddedImage("bg.jpg");
             iconBitmap = LoadEmbeddedImage("icon.png");
-            biliBitmap = LoadEmbeddedImage("bili.jpg");
+            rickrollBitmap = LoadEmbeddedImage("rickroll.jpg");
             flagZhBitmap = LoadEmbeddedImage("flag_zh.png");
             flagTwBitmap = LoadEmbeddedImage("flag_tw.png");
             flagEnBitmap = LoadEmbeddedImage("flag_en.png");
@@ -145,12 +165,15 @@ namespace MarchenTrainer
             if (bgBitmap != null)
             {
                 bgClientBitmap = ScaleImage(bgBitmap, ClientSize.Width, ClientSize.Height);
+                using (Graphics wg = Graphics.FromImage(bgClientBitmap))
+                using (SolidBrush warm = new SolidBrush(Color.FromArgb(40, 255, 241, 211)))
+                    wg.FillRectangle(warm, 0, 0, bgClientBitmap.Width, bgClientBitmap.Height);
                 BackgroundImage = bgClientBitmap;
                 BackgroundImageLayout = ImageLayout.None;
             }
             if (iconBitmap != null) Icon = Icon.FromHandle(iconBitmap.GetHicon());
 
-            Panel top = new Panel();
+            Panel top = new ThemedTopPanel();
             top.Location = new Point(0, 0);
             top.Size = new Size(ClientSize.Width, 46);
             top.BackColor = Color.Transparent;
@@ -167,8 +190,8 @@ namespace MarchenTrainer
 
             Label title = new Label();
             Bind(title, "title.bar");
-            title.ForeColor = Color.FromArgb(34, 44, 64);
-            title.Font = new Font("Microsoft YaHei UI", 20f, FontStyle.Bold, GraphicsUnit.Pixel);
+            title.ForeColor = Theme.TitleText;
+            title.Font = Theme.TitleFont;
             title.BackColor = Color.Transparent;
             title.AutoSize = true;
             title.Location = new Point(46, 10);
@@ -177,15 +200,16 @@ namespace MarchenTrainer
 
             lblConnection = new Label();
             lblConnection.Text = L.Get("status.unconnected");
-            lblConnection.ForeColor = Color.FromArgb(170, 95, 20);
+            lblConnection.ForeColor = Theme.StatusOffline;
             lblConnection.BackColor = Color.Transparent;
+            lblConnection.Font = Theme.BodyFont;
             lblConnection.AutoSize = true;
             lblConnection.Location = new Point(505, 17);
             top.Controls.Add(lblConnection);
 
-            chkTopMost = new CheckBox();
+            chkTopMost = new ThemedCheckBox();
             Bind(chkTopMost, "top.topmost");
-            chkTopMost.ForeColor = Color.FromArgb(34, 44, 64);
+            chkTopMost.ForeColor = Theme.Text;
             chkTopMost.BackColor = Color.Transparent;
             chkTopMost.AutoSize = true;
             chkTopMost.Location = new Point(350, 15);
@@ -193,14 +217,12 @@ namespace MarchenTrainer
             chkTopMost.CheckedChanged += delegate { this.TopMost = chkTopMost.Checked; };
             top.Controls.Add(chkTopMost);
 
-            btnMaxGame = new Button();
+            ThemedButton maxBtn = new ThemedButton();
+            maxBtn.Kind = ThemeButtonKind.Secondary;
+            btnMaxGame = maxBtn;
             Bind(btnMaxGame, "btn.maximize_game");
             btnMaxGame.Size = new Size(125, 30);
             btnMaxGame.Location = new Point(730, 8);
-            btnMaxGame.FlatStyle = FlatStyle.Flat;
-            btnMaxGame.FlatAppearance.BorderColor = Color.FromArgb(90, 115, 165);
-            btnMaxGame.BackColor = Color.FromArgb(72, 98, 146);
-            btnMaxGame.ForeColor = Color.White;
             btnMaxGame.Click += delegate
             {
                 if (!client.Connected)
@@ -222,38 +244,31 @@ namespace MarchenTrainer
             };
             top.Controls.Add(btnMaxGame);
 
-            btnConnect = new Button();
+            ThemedButton connBtn = new ThemedButton();
+            connBtn.Kind = ThemeButtonKind.Primary;
+            btnConnect = connBtn;
             btnConnect.Text = L.Get("btn.connect_game");
             btnConnect.Size = new Size(120, 30);
             btnConnect.Location = new Point(595, 8);
-            btnConnect.FlatStyle = FlatStyle.Flat;
-            btnConnect.FlatAppearance.BorderColor = Color.FromArgb(90, 115, 165);
-            btnConnect.BackColor = Color.FromArgb(72, 98, 146);
-            btnConnect.ForeColor = Color.White;
             btnConnect.Click += delegate { if (client.Connected) DisconnectGame(true); else ConnectGame(false); };
             top.Controls.Add(btnConnect);
 
-            Button btnMin = new Button();
-            btnMin.Text = "—";
+            ThemedButton btnMin = new ThemedButton();
+            btnMin.Kind = ThemeButtonKind.WindowCtl;
+            btnMin.Text = "−";
             btnMin.Location = new Point(946, 8);
             btnMin.Size = new Size(28, 30);
-            btnMin.FlatStyle = FlatStyle.Flat;
-            btnMin.FlatAppearance.BorderSize = 0;
-            btnMin.BackColor = Color.Transparent;
-            btnMin.ForeColor = Color.FromArgb(45, 58, 78);
+            btnMin.Font = Theme.BodyFont;
             btnMin.TabStop = false;
             btnMin.Click += delegate { this.WindowState = FormWindowState.Minimized; };
             top.Controls.Add(btnMin);
 
-            Button btnClose = new Button();
+            ThemedButton btnClose = new ThemedButton();
+            btnClose.Kind = ThemeButtonKind.WindowCtl;
             btnClose.Text = "×";
             btnClose.Location = new Point(980, 7);
             btnClose.Size = new Size(30, 32);
-            btnClose.FlatStyle = FlatStyle.Flat;
-            btnClose.FlatAppearance.BorderSize = 0;
-            btnClose.BackColor = Color.Transparent;
-            btnClose.ForeColor = Color.FromArgb(45, 58, 78);
-            btnClose.Font = new Font("Microsoft YaHei UI", 18f, FontStyle.Regular, GraphicsUnit.Pixel);
+            btnClose.Font = Theme.TitleFont;
             btnClose.TabStop = false;
             btnClose.Click += delegate { this.Close(); };
             top.Controls.Add(btnClose);
@@ -265,7 +280,7 @@ namespace MarchenTrainer
             pageHost = new Panel();
             pageHost.Location = new Point(0, 80);
             pageHost.Size = new Size(ClientSize.Width, ClientSize.Height - 80);
-            pageHost.BackColor = Color.FromArgb(235, 243, 246);
+            pageHost.BackColor = Theme.PageFallback;
             Controls.Add(pageHost);
 
             tabMain = new Panel();
@@ -275,52 +290,64 @@ namespace MarchenTrainer
             {
                 tp.Location = Point.Empty;
                 tp.Size = pageHost.ClientSize;
-                tp.BackColor = Color.White;
+                tp.BackColor = Theme.PageFallback;
                 pageHost.Controls.Add(tp);
             }
             tabAttr.Visible = false;
             tabItem.Visible = false;
 
+            tabTrack = new RoundedPanel();
+            tabTrack.Location = new Point(8, 48);
+            tabTrack.Size = new Size(300, 31);
+            tabTrack.FillColor = Theme.TabTrack;
+            tabTrack.Radius = 10;
+            Controls.Add(tabTrack);
+            tabTrack.BringToFront();
+
             btnTabMain = new TabHeaderButton();
             Bind(btnTabMain, "tab.main");
-            btnTabMain.Location = new Point(12, 49);
-            btnTabMain.Font = new Font("Microsoft YaHei UI", 15f, FontStyle.Regular, GraphicsUnit.Pixel);
+            btnTabMain.Location = new Point(4, 1);
+            btnTabMain.Font = Theme.TabFont;
             btnTabMain.Click += delegate { SelectTab(0); };
             btnTabAttr = new TabHeaderButton();
             Bind(btnTabAttr, "tab.attr");
-            btnTabAttr.Location = new Point(110, 49);
+            btnTabAttr.Location = new Point(102, 1);
             btnTabAttr.Font = btnTabMain.Font;
             btnTabAttr.Click += delegate { SelectTab(1); };
             btnTabItem = new TabHeaderButton();
             Bind(btnTabItem, "tab.items");
-            btnTabItem.Location = new Point(208, 49);
+            btnTabItem.Location = new Point(200, 1);
             btnTabItem.Font = btnTabMain.Font;
             btnTabItem.Click += delegate { SelectTab(2); };
-            Controls.Add(btnTabMain);
-            Controls.Add(btnTabAttr);
-            Controls.Add(btnTabItem);
+            tabTrack.Controls.Add(btnTabMain);
+            tabTrack.Controls.Add(btnTabAttr);
+            tabTrack.Controls.Add(btnTabItem);
             btnTabMain.Selected = true;
+            btnTabMain.BringToFront();
+            btnTabAttr.BringToFront();
+            btnTabItem.BringToFront();
 
             BuildMainTab(tabMain);
             BuildAttrTab(tabAttr);
             BuildItemTab(tabItem);
             currentTab = 0;
 
-            btnBili = new RainbowIconButton();
-            btnBili.IconImage = biliBitmap;
-            btnBili.Location = new Point(972, 43);
-            btnBili.Size = new Size(32, 32);
-            btnBili.Click += delegate
+            btnRickroll = new FlatIconButton();
+            btnRickroll.IconImage = rickrollBitmap;
+            btnRickroll.Location = new Point(972, 43);
+            btnRickroll.Size = new Size(32, 32);
+            btnRickroll.Click += delegate
             {
                 try
                 {
-                    Diag.Log("Open Bilibili link");
-                    Process.Start(new ProcessStartInfo("https://www.bilibili.com/video/BV1GJ411x7h7") { UseShellExecute = true });
+                    string url = GetRickrollUrl();
+                    Diag.Log("Open rickroll video: " + url);
+                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
                 }
                 catch (Exception ex) { Diag.Log("Open link failed: " + ex.Message); }
             };
-            Controls.Add(btnBili);
-            btnBili.BringToFront();
+            Controls.Add(btnRickroll);
+            btnRickroll.BringToFront();
 
             btnLang = new FlatIconButton();
             btnLang.Location = new Point(932, 43);
@@ -366,6 +393,17 @@ namespace MarchenTrainer
         {
             c.Text = L.Get(key);
             textBindings.Add(new TextBinding { Control = c, Key = key });
+        }
+
+        void Ui(Action action)
+        {
+            if (action == null || IsDisposed || Disposing) return;
+            if (InvokeRequired)
+            {
+                if (IsHandleCreated) { try { BeginInvoke(action); } catch { } }
+                return;
+            }
+            action();
         }
 
         void LoadCategoryNames()
@@ -428,13 +466,13 @@ namespace MarchenTrainer
                 else if (currentTab == 2)
                 {
                     if (catalog.Count > 0) RenderItemCategory();
-                    else lblItemStatus.Text = L.Get("item.hint");
+                    else SetStatusLabel(lblItemStatus, L.Get("item.hint"), false);
                 }
             }
             else
             {
-                lblAttrStatus.Text = L.Get("attr.status_initial");
-                lblItemStatus.Text = L.Get("item.hint");
+                SetStatusLabel(lblAttrStatus, L.Get("attr.status_initial"), false);
+                SetStatusLabel(lblItemStatus, L.Get("item.hint"), false);
             }
         }
 
@@ -445,6 +483,13 @@ namespace MarchenTrainer
             if (L.Current == "ja-JP") return flagJaBitmap;
             if (L.Current == "ko-KR") return flagKoBitmap;
             return flagZhBitmap;
+        }
+
+        string GetRickrollUrl()
+        {
+            if (L.Current == "en-US" || L.Current == "ja-JP" || L.Current == "ko-KR")
+                return "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+            return "https://www.bilibili.com/video/BV1GJ411x7h7";
         }
 
         void ApplyGameTitleSuffix()
@@ -551,7 +596,7 @@ namespace MarchenTrainer
                 bgPagesBitmap = new Bitmap(w, h);
                 using (Graphics g = Graphics.FromImage(bgPagesBitmap))
                 {
-                    g.Clear(Color.FromArgb(235, 243, 246));
+                    g.Clear(Theme.PageFallback);
                     g.DrawImage(bgClientBitmap, new Rectangle(0, 0, w, h), src, GraphicsUnit.Pixel);
                 }
                 int bw = bgClientBitmap.Width, bh = bgClientBitmap.Height;
@@ -576,14 +621,13 @@ namespace MarchenTrainer
             };
         }
 
-        GroupBox MakeGroup(string key, int x, int y, int w, int h)
+        ThemedCard MakeGroup(string key, int x, int y, int w, int h)
         {
-            GroupBox g = new GroupBox();
+            ThemedCard g = new ThemedCard();
             Bind(g, key);
             g.Location = new Point(x, y);
             g.Size = new Size(w, h);
             g.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            g.BackColor = Color.FromArgb(176, 255, 255, 255);
             return g;
         }
 
@@ -591,18 +635,19 @@ namespace MarchenTrainer
         {
             gFish = MakeGroup("group.fishing", 20, 4, 984, 72);
             page.Controls.Add(gFish);
-            chkFastFish = new CheckBox();
+            chkFastFish = new ThemedCheckBox();
             Bind(chkFastFish, "fishing.option");
             chkFastFish.AutoSize = true;
-            chkFastFish.Location = new Point(16, 20);
+            chkFastFish.Location = new Point(16, 29);
             chkFastFish.CheckedChanged += delegate { if (!suppressEvents) SendToggle("FASTFISH", chkFastFish.Checked); };
             gFish.Controls.Add(chkFastFish);
             Label fishNote = new Label();
             Bind(fishNote, "fishing.note");
-            fishNote.ForeColor = Color.DimGray;
+            fishNote.ForeColor = Theme.Muted;
             fishNote.BackColor = Color.Transparent;
+            fishNote.Font = Theme.SmallFont;
             fishNote.AutoSize = true;
-            fishNote.Location = new Point(34, 42);
+            fishNote.Location = new Point(40, 51);
             gFish.Controls.Add(fishNote);
 
             gMove = MakeGroup("group.move", 20, 80, 984, 92);
@@ -611,17 +656,20 @@ namespace MarchenTrainer
             Label lm = new Label();
             lblMoveLabel = lm;
             Bind(lm, "move.multiplier_label");
+            lm.ForeColor = Theme.Text;
+            lm.BackColor = Color.Transparent;
+            lm.Font = Theme.BodyFont;
             lm.AutoSize = true;
-            lm.Location = new Point(16, 40);
+            lm.Location = new Point(16, 34);
             gMove.Controls.Add(lm);
 
-            numMove = new NumericUpDown();
+            numMove = new ThemedNumericBox();
             numMove.DecimalPlaces = 1;
             numMove.Increment = 0.1m;
             numMove.Minimum = 1.0m;
             numMove.Maximum = 5.0m;
             numMove.Value = 1.0m;
-            numMove.Location = new Point(178, 36);
+            numMove.Location = new Point(178, 32);
             numMove.Size = new Size(90, 28);
             numMove.ValueChanged += delegate
             {
@@ -646,16 +694,20 @@ namespace MarchenTrainer
             Label lm2 = new Label();
             lblMoveSuffix = lm2;
             Bind(lm2, "move.multiplier_suffix");
+            lm2.ForeColor = Theme.Text;
+            lm2.BackColor = Color.Transparent;
+            lm2.Font = Theme.BodyFont;
             lm2.AutoSize = true;
-            lm2.Location = new Point(280, 40);
+            lm2.Location = new Point(280, 34);
             gMove.Controls.Add(lm2);
 
             lblMoveNow = new Label();
             lblMoveNow.Text = L.Get("current.not_applied");
-            lblMoveNow.ForeColor = Color.DimGray;
+            lblMoveNow.ForeColor = Theme.Muted;
             lblMoveNow.BackColor = Color.Transparent;
+            lblMoveNow.Font = Theme.SmallFont;
             lblMoveNow.AutoSize = true;
-            lblMoveNow.Location = new Point(34, 66);
+            lblMoveNow.Location = new Point(34, 60);
             gMove.Controls.Add(lblMoveNow);
 
             gTime = MakeGroup("group.time", 20, 180, 984, 112);
@@ -663,17 +715,20 @@ namespace MarchenTrainer
             Label lt = new Label();
             lblTimeLabel = lt;
             Bind(lt, "time.multiplier_label");
+            lt.ForeColor = Theme.Text;
+            lt.BackColor = Color.Transparent;
+            lt.Font = Theme.BodyFont;
             lt.AutoSize = true;
-            lt.Location = new Point(16, 20);
+            lt.Location = new Point(16, 34);
             gTime.Controls.Add(lt);
 
-            numTime = new NumericUpDown();
+            numTime = new ThemedNumericBox();
             numTime.DecimalPlaces = 1;
             numTime.Increment = 0.1m;
             numTime.Minimum = 0.5m;
             numTime.Maximum = 5.0m;
             numTime.Value = 1.0m;
-            numTime.Location = new Point(145, 16);
+            numTime.Location = new Point(145, 30);
             numTime.Size = new Size(90, 28);
             numTime.ValueChanged += delegate
             {
@@ -698,32 +753,37 @@ namespace MarchenTrainer
             Label lt2 = new Label();
             lblTimeSuffix = lt2;
             Bind(lt2, "time.multiplier_suffix");
+            lt2.ForeColor = Theme.Text;
+            lt2.BackColor = Color.Transparent;
+            lt2.Font = Theme.BodyFont;
             lt2.AutoSize = true;
-            lt2.Location = new Point(247, 20);
+            lt2.Location = new Point(247, 34);
             gTime.Controls.Add(lt2);
 
             lblTimeNow = new Label();
             lblTimeNow.Text = L.Get("current.not_applied");
-            lblTimeNow.ForeColor = Color.DimGray;
+            lblTimeNow.ForeColor = Theme.Muted;
             lblTimeNow.BackColor = Color.Transparent;
+            lblTimeNow.Font = Theme.SmallFont;
             lblTimeNow.AutoSize = true;
-            lblTimeNow.Location = new Point(34, 48);
+            lblTimeNow.Location = new Point(34, 56);
             gTime.Controls.Add(lblTimeNow);
 
             Label timeNote = new Label();
             Bind(timeNote, "time.note");
-            timeNote.ForeColor = Color.DimGray;
+            timeNote.ForeColor = Theme.Muted;
             timeNote.BackColor = Color.Transparent;
+            timeNote.Font = Theme.SmallFont;
             timeNote.AutoSize = true;
-            timeNote.Location = new Point(34, 68);
+            timeNote.Location = new Point(34, 74);
             gTime.Controls.Add(timeNote);
 
             gHoly = MakeGroup("group.holy_water", 20, 300, 984, 50);
             page.Controls.Add(gHoly);
-            chkHolyWater = new CheckBox();
+            chkHolyWater = new ThemedCheckBox();
             Bind(chkHolyWater, "holy_water.option");
             chkHolyWater.AutoSize = true;
-            chkHolyWater.Location = new Point(16, 18);
+            chkHolyWater.Location = new Point(16, 24);
             chkHolyWater.CheckedChanged += delegate { if (!suppressEvents) SendToggle("HOLYWATER", chkHolyWater.Checked); };
             gHoly.Controls.Add(chkHolyWater);
 
@@ -732,60 +792,71 @@ namespace MarchenTrainer
             Label lAcorn = new Label();
             lblAcorn = lAcorn;
             Bind(lAcorn, "currency.acorn");
+            lAcorn.ForeColor = Theme.Text;
+            lAcorn.BackColor = Color.Transparent;
+            lAcorn.Font = Theme.BodyFont;
             lAcorn.AutoSize = true;
-            lAcorn.Location = new Point(16, 24);
+            lAcorn.Location = new Point(16, 29);
             gCurrency.Controls.Add(lAcorn);
-            numAcorn = new NumericUpDown();
+            numAcorn = new ThemedNumericBox();
             numAcorn.DecimalPlaces = 0;
             numAcorn.Minimum = 0;
             numAcorn.Maximum = 999999999;
-            numAcorn.Location = new Point(68, 20);
+            numAcorn.Location = new Point(68, 24);
             numAcorn.Size = new Size(130, 28);
             numAcorn.ValueChanged += delegate { if (!suppressEvents && !syncingMoney) ApplyCurrency(AcornCurrencyId, numAcorn); };
             gCurrency.Controls.Add(numAcorn);
             Label lCoin = new Label();
             lblCoin = lCoin;
             Bind(lCoin, "currency.coin");
+            lCoin.ForeColor = Theme.Text;
+            lCoin.BackColor = Color.Transparent;
+            lCoin.Font = Theme.BodyFont;
             lCoin.AutoSize = true;
-            lCoin.Location = new Point(230, 24);
+            lCoin.Location = new Point(230, 29);
             gCurrency.Controls.Add(lCoin);
-            numCoin = new NumericUpDown();
+            numCoin = new ThemedNumericBox();
             numCoin.DecimalPlaces = 0;
             numCoin.Minimum = 0;
             numCoin.Maximum = 999999999;
-            numCoin.Location = new Point(282, 20);
+            numCoin.Location = new Point(282, 24);
             numCoin.Size = new Size(130, 28);
             numCoin.ValueChanged += delegate { if (!suppressEvents && !syncingMoney) ApplyCurrency(SilverCurrencyId, numCoin); };
             gCurrency.Controls.Add(numCoin);
 
-            footMain = new Label();
+            footMain = new ThemedFootnote();
             Bind(footMain, "main.footnote");
-            footMain.ForeColor = Color.FromArgb(74, 56, 28);
-            footMain.BackColor = Color.FromArgb(176, 255, 255, 255);
-            footMain.AutoSize = true;
             footMain.Location = new Point(24, 432);
             page.Controls.Add(footMain);
         }
 
         void BuildAttrTab(Panel page)
         {
+            attrHeadBg = new RoundedPanel();
+            attrHeadBg.Location = new Point(12, 8);
+            attrHeadBg.Size = new Size(1000, 40);
+            attrHeadBg.FillColor = Theme.HeaderStripFill;
+            attrHeadBg.BorderColor = Theme.FootnoteBorder;
+            attrHeadBg.Radius = 10;
+            page.Controls.Add(attrHeadBg);
             lblAttrStatus = new Label();
             lblAttrStatus.UseMnemonic = false;
             lblAttrStatus.Text = L.Get("attr.status_initial");
             lblAttrStatus.AutoSize = true;
-            lblAttrStatus.BackColor = Color.FromArgb(190, 255, 255, 255);
-            lblAttrStatus.Location = new Point(22, 20);
-            page.Controls.Add(lblAttrStatus);
+            lblAttrStatus.ForeColor = Theme.Muted;
+            lblAttrStatus.BackColor = Theme.HeaderStripFill;
+            lblAttrStatus.Font = Theme.SmallFont;
+            lblAttrStatus.Location = new Point(12, 14);
+            attrHeadBg.Controls.Add(lblAttrStatus);
 
-            btnRefreshAttrs = new Button();
+            ThemedButton refreshBtn = new ThemedButton();
+            refreshBtn.Kind = ThemeButtonKind.Secondary;
+            btnRefreshAttrs = refreshBtn;
             Bind(btnRefreshAttrs, "btn.refresh_attr");
             btnRefreshAttrs.Size = new Size(120, 32);
-            btnRefreshAttrs.Location = new Point(850, 14);
-            btnRefreshAttrs.FlatStyle = FlatStyle.Flat;
-            btnRefreshAttrs.BackColor = Color.FromArgb(244, 249, 252);
-            btnRefreshAttrs.FlatAppearance.BorderColor = Color.FromArgb(175, 195, 215);
+            btnRefreshAttrs.Location = new Point(870, 6);
             btnRefreshAttrs.Click += delegate { RefreshStatuses(true); };
-            page.Controls.Add(btnRefreshAttrs);
+            attrHeadBg.Controls.Add(btnRefreshAttrs);
 
             attrPanel = new BufferedFlowLayoutPanel();
             attrPanel.Location = new Point(22, 58);
@@ -794,82 +865,111 @@ namespace MarchenTrainer
             attrPanel.AutoScroll = true;
             attrPanel.FlowDirection = FlowDirection.TopDown;
             attrPanel.WrapContents = false;
-            attrPanel.BackColor = Color.FromArgb(220, 255, 255, 255);
+            attrPanel.BackColor = Theme.AttrPanelSolid;
             attrPanel.Padding = new Padding(12, 10, 12, 10);
             attrPanel.Resize += delegate { AdjustAttrRowWidths(); };
             page.Controls.Add(attrPanel);
-
+            attrHeadBg.SendToBack();
         }
 
         void BuildItemTab(Panel page)
         {
+            itemHeadBg = new RoundedPanel();
+            itemHeadBg.Location = new Point(12, 8);
+            itemHeadBg.Size = new Size(1000, 78);
+            itemHeadBg.FillColor = Theme.HeaderStripFill;
+            itemHeadBg.BorderColor = Theme.FootnoteBorder;
+            itemHeadBg.Radius = 10;
+            page.Controls.Add(itemHeadBg);
             Label ls = new Label();
             lblSearch = ls;
             Bind(ls, "item.search_label");
             ls.AutoSize = true;
-            ls.BackColor = Color.FromArgb(190, 255, 255, 255);
-            ls.Location = new Point(18, 24);
-            page.Controls.Add(ls);
+            ls.ForeColor = Theme.Text;
+            ls.Font = Theme.BodyFont;
+            ls.BackColor = Theme.HeaderStripFill;
+            ls.Location = new Point(6, 16);
+            itemHeadBg.Controls.Add(ls);
 
-            txtSearch = new TextBox();
-            txtSearch.Location = new Point(132, 20);
+            txtSearch = new ThemedTextBox();
+            txtSearch.Location = new Point(120, 12);
             txtSearch.Size = new Size(132, 28);
             txtSearch.TextChanged += delegate { if (!suppressItemEvents) RenderItemCategory(); };
-            page.Controls.Add(txtSearch);
+            itemHeadBg.Controls.Add(txtSearch);
 
             Label lcat = new Label();
             lblCategory = lcat;
             Bind(lcat, "item.category_label");
             lcat.AutoSize = true;
-            lcat.BackColor = Color.FromArgb(190, 255, 255, 255);
-            lcat.Location = new Point(278, 24);
-            page.Controls.Add(lcat);
+            lcat.ForeColor = Theme.Text;
+            lcat.Font = Theme.BodyFont;
+            lcat.BackColor = Theme.HeaderStripFill;
+            lcat.Location = new Point(266, 16);
+            itemHeadBg.Controls.Add(lcat);
 
             cboCategory = new ComboBox();
             cboCategory.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboCategory.Location = new Point(330, 20);
+            cboCategory.FlatStyle = FlatStyle.Flat;
+            cboCategory.DrawMode = DrawMode.OwnerDrawFixed;
+            cboCategory.ItemHeight = 24;
+            cboCategory.BackColor = Theme.InputFill;
+            cboCategory.ForeColor = Theme.Text;
+            cboCategory.Font = Theme.BodyFont;
+            cboCategory.Location = new Point(318, 12);
             cboCategory.Size = new Size(165, 30);
+            cboCategory.DrawItem += delegate(object sender, DrawItemEventArgs e)
+            {
+                if (e.Index < 0) return;
+                bool selected = (e.State & DrawItemState.Selected) != 0;
+                using (SolidBrush bg = new SolidBrush(selected ? Theme.AccentSoft : Theme.InputFill))
+                    e.Graphics.FillRectangle(bg, e.Bounds);
+                TextRenderer.DrawText(e.Graphics, cboCategory.Items[e.Index].ToString(), Theme.BodyFont,
+                    new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 6, e.Bounds.Height), Theme.Text,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            };
             cboCategory.SelectedIndexChanged += delegate
             {
                 if (!suppressItemEvents) { RenderItemCategory(); SaveUiSettings(); }
             };
-            page.Controls.Add(cboCategory);
+            itemHeadBg.Controls.Add(cboCategory);
 
             Label lq = new Label();
             lblQuantity = lq;
             Bind(lq, "item.quantity_label");
             lq.AutoSize = true;
-            lq.BackColor = Color.FromArgb(190, 255, 255, 255);
-            lq.Location = new Point(510, 24);
-            page.Controls.Add(lq);
+            lq.ForeColor = Theme.Text;
+            lq.Font = Theme.BodyFont;
+            lq.BackColor = Theme.HeaderStripFill;
+            lq.Location = new Point(498, 16);
+            itemHeadBg.Controls.Add(lq);
 
-            numQty = new NumericUpDown();
+            numQty = new ThemedNumericBox();
             numQty.Minimum = 1;
             numQty.Maximum = 9999;
             numQty.Value = 1;
-            numQty.Location = new Point(566, 20);
-            numQty.Size = new Size(72, 28);
+            numQty.Location = new Point(554, 12);
+            numQty.Size = new Size(108, 28);
             numQty.ValueChanged += delegate { if (!suppressItemEvents) SaveUiSettings(); };
-            page.Controls.Add(numQty);
+            itemHeadBg.Controls.Add(numQty);
 
-            btnReloadItems = new Button();
+            ThemedButton reloadBtn = new ThemedButton();
+            reloadBtn.Kind = ThemeButtonKind.Secondary;
+            btnReloadItems = reloadBtn;
             Bind(btnReloadItems, "btn.refresh_items");
             btnReloadItems.Size = new Size(108, 32);
-            btnReloadItems.Location = new Point(860, 18);
-            btnReloadItems.FlatStyle = FlatStyle.Flat;
-            btnReloadItems.BackColor = Color.FromArgb(244, 249, 252);
-            btnReloadItems.FlatAppearance.BorderColor = Color.FromArgb(175, 195, 215);
+            btnReloadItems.Location = new Point(848, 10);
             btnReloadItems.Click += delegate { LoadCatalog(true); };
-            page.Controls.Add(btnReloadItems);
+            itemHeadBg.Controls.Add(btnReloadItems);
 
             lblItemStatus = new Label();
             lblItemStatus.UseMnemonic = false;
             lblItemStatus.Text = L.Get("item.hint");
             lblItemStatus.AutoSize = true;
-            lblItemStatus.ForeColor = Color.DimGray;
-            lblItemStatus.BackColor = Color.FromArgb(190, 255, 255, 255);
-            lblItemStatus.Location = new Point(22, 60);
-            page.Controls.Add(lblItemStatus);
+            lblItemStatus.ForeColor = Theme.Muted;
+            lblItemStatus.BackColor = Theme.HeaderStripFill;
+            lblItemStatus.Font = Theme.SmallFont;
+            lblItemStatus.Location = new Point(12, 52);
+            itemHeadBg.Controls.Add(lblItemStatus);
 
             itemTip = new ToolTip();
             itemTip.AutoPopDelay = 8000;
@@ -880,7 +980,7 @@ namespace MarchenTrainer
             itemGrid.Location = new Point(22, 92);
             itemGrid.Size = new Size(980, 448);
             itemGrid.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            itemGrid.Font = this.Font;
+            itemGrid.Font = Theme.BodyFont;
             itemGrid.ItemActivated += delegate(ItemInfo it) { GetItemFromButton(it); };
             itemGrid.HoverChanged += delegate(ItemInfo it)
             {
@@ -895,6 +995,7 @@ namespace MarchenTrainer
             for (int i = 0; i < categoryNames.Length; i++) cboCategory.Items.Add(categoryNames[i]);
             cboCategory.SelectedIndex = 0;
             suppressItemEvents = false;
+            itemHeadBg.SendToBack();
         }
 
         void LayoutDynamicControls()
@@ -912,13 +1013,15 @@ namespace MarchenTrainer
             int wa = tabAttr.ClientSize.Width, ha = tabAttr.ClientSize.Height;
             if (wa > 100)
             {
-                btnRefreshAttrs.Location = new Point(Math.Max(24, wa - 22 - btnRefreshAttrs.Width), 14);
+                if (attrHeadBg != null) attrHeadBg.SetBounds(12, 8, Math.Max(320, wa - 24), 40);
+                btnRefreshAttrs.Location = new Point(Math.Max(12, attrHeadBg.ClientSize.Width - 10 - btnRefreshAttrs.Width), 6);
                 attrPanel.SetBounds(22, 58, Math.Max(320, wa - 44), Math.Max(160, ha - 58 - 16));
             }
             int wi = tabItem.ClientSize.Width, hi = tabItem.ClientSize.Height;
             if (wi > 100)
             {
-                btnReloadItems.Location = new Point(Math.Max(620, wi - 22 - btnReloadItems.Width), 18);
+                if (itemHeadBg != null) itemHeadBg.SetBounds(12, 8, Math.Max(320, wi - 24), 78);
+                btnReloadItems.Location = new Point(Math.Max(20, itemHeadBg.ClientSize.Width - 10 - btnReloadItems.Width), 10);
                 itemGrid.SetBounds(22, 92, Math.Max(320, wi - 44), Math.Max(150, hi - 92 - 14));
             }
         }
@@ -937,37 +1040,46 @@ namespace MarchenTrainer
             if (btnTabMain != null)
             {
                 TabHeaderButton[] tabs = new TabHeaderButton[] { btnTabMain, btnTabAttr, btnTabItem };
-                int x = 12;
+                int x = 4;
+                int lastRight = 300;
                 foreach (TabHeaderButton tb in tabs)
                 {
-                    int tw = TextRenderer.MeasureText(tb.Text, tb.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + 28;
+                    int tw = TextRenderer.MeasureText(tb.Text, Theme.TabFont, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + 28;
                     if (tw < 92) tw = 92;
-                    tb.Location = new Point(x, 49);
+                    tb.Location = new Point(x, 1);
                     tb.Size = new Size(tw, 28);
                     x += tw + 6;
+                    lastRight = tb.Right;
+                }
+                if (tabTrack != null)
+                {
+                    tabTrack.Location = new Point(8, 48);
+                    tabTrack.Width = Math.Max(300, lastRight + 8);
                 }
             }
             if (numMove != null)
             {
-                numMove.Location = new Point(en ? 225 : 178, 36);
-                lblMoveSuffix.Location = new Point(numMove.Right + 10, 40);
-                numTime.Location = new Point(en ? 225 : 145, 16);
-                lblTimeSuffix.Location = new Point(numTime.Right + 10, 20);
-                lblAcorn.Location = new Point(16, 24);
-                numAcorn.Location = new Point(lblAcorn.Right + 4, 20);
-                lblCoin.Location = new Point(en ? 245 : 230, 24);
-                numCoin.Location = new Point(lblCoin.Right + 4, 20);
+                numMove.Location = new Point(en ? 225 : 178, 32);
+                lblMoveLabel.Location = new Point(16, 34);
+                lblMoveSuffix.Location = new Point(numMove.Right + 10, 34);
+                numTime.Location = new Point(en ? 225 : 145, 30);
+                lblTimeLabel.Location = new Point(16, 34);
+                lblTimeSuffix.Location = new Point(numTime.Right + 10, 34);
+                lblAcorn.Location = new Point(16, 29);
+                numAcorn.Location = new Point(lblAcorn.Right + 8, 24);
+                lblCoin.Location = new Point(numAcorn.Right + 18, 29);
+                numCoin.Location = new Point(lblCoin.Right + 8, 24);
             }
             if (txtSearch != null)
             {
-                lblSearch.Location = new Point(18, 24);
-                txtSearch.Location = new Point(lblSearch.Right + 8, 20);
+                lblSearch.Location = new Point(6, 16);
+                txtSearch.Location = new Point(lblSearch.Right + 8, 12);
                 txtSearch.Size = new Size(en ? 140 : 132, 28);
-                lblCategory.Location = new Point(txtSearch.Right + 16, 24);
-                cboCategory.Location = new Point(lblCategory.Right + 6, 20);
+                lblCategory.Location = new Point(txtSearch.Right + 16, 16);
+                cboCategory.Location = new Point(lblCategory.Right + 6, 12);
                 cboCategory.Size = new Size(en ? 190 : 165, 30);
-                lblQuantity.Location = new Point(cboCategory.Right + 16, 24);
-                numQty.Location = new Point(lblQuantity.Right + 8, 20);
+                lblQuantity.Location = new Point(cboCategory.Right + 16, 16);
+                numQty.Location = new Point(lblQuantity.Right + 8, 12);
             }
             if (btnRefreshAttrs != null) btnRefreshAttrs.Width = en ? 170 : 120;
             if (btnReloadItems != null) btnReloadItems.Width = en ? 134 : 108;
@@ -998,45 +1110,60 @@ namespace MarchenTrainer
                 if (showMessage) AppDialog.Show(this, L.Get("dialog.connect_first"), bgClientBitmap, iconBitmap);
                 return;
             }
-            try
+            if (currencyLoading) return;
+            currencyLoading = true;
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                List<CurrencyInfo> list = client.GetCurrencies();
-                syncingMoney = true;
-                foreach (CurrencyInfo c in list)
+                List<CurrencyInfo> list = null;
+                Exception error = null;
+                try { list = client.GetCurrencies(); }
+                catch (Exception ex) { error = ex; }
+                Ui(delegate
                 {
-                    decimal v = Math.Max(0m, Math.Min(999999999m, (decimal)c.Value));
-                    if (c.Id == AcornCurrencyId) numAcorn.Value = v;
-                    else if (c.Id == SilverCurrencyId) numCoin.Value = v;
-                }
-                syncingMoney = false;
-                Diag.Log("Currencies loaded: " + list.Count);
-            }
-            catch (Exception ex)
-            {
-                syncingMoney = false;
-                Diag.Log("Currency load failed: " + ex.Message);
-                if (showMessage) AppDialog.Show(this, L.F("currency.load_failed", ex.Message), bgClientBitmap, iconBitmap);
-            }
+                    currencyLoading = false;
+                    if (IsDisposed || !client.Connected) return;
+                    if (error != null || list == null)
+                    {
+                        Diag.Log("Currency load failed: " + (error == null ? "null" : error.Message));
+                        if (showMessage) AppDialog.Show(this, L.F("currency.load_failed", error == null ? "" : error.Message), bgClientBitmap, iconBitmap);
+                        return;
+                    }
+                    syncingMoney = true;
+                    foreach (CurrencyInfo c in list)
+                    {
+                        decimal v = Math.Max(0m, Math.Min(999999999m, (decimal)c.Value));
+                        if (c.Id == AcornCurrencyId) numAcorn.Value = v;
+                        else if (c.Id == SilverCurrencyId) numCoin.Value = v;
+                    }
+                    syncingMoney = false;
+                    numAcorn.Invalidate();
+                    numCoin.Invalidate();
+                    Diag.Log("Currencies loaded: " + list.Count);
+                });
+            });
         }
 
-        void ApplyCurrency(int id, NumericUpDown box)
+        void ApplyCurrency(int id, ThemedNumericBox box)
         {
             if (!client.Connected) return;
-            try
+            int value = (int)box.Value;
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                int value = (int)box.Value;
-                string resp = client.Send("SETMONEY " + id + " " + value);
-                Diag.Log("SETMONEY id=" + id + " value=" + value + " -> " + resp);
-                if (!resp.StartsWith("OK"))
+                try
                 {
-                    AppDialog.Show(this, L.F("currency.set_failed", resp), bgClientBitmap, iconBitmap);
+                    string resp = client.Send("SETMONEY " + id + " " + value);
+                    Diag.Log("SETMONEY id=" + id + " value=" + value + " -> " + resp);
+                    if (!resp.StartsWith("OK"))
+                    {
+                        Ui(delegate { if (!IsDisposed) AppDialog.Show(this, L.F("currency.set_failed", resp), bgClientBitmap, iconBitmap); });
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                Diag.Log("SETMONEY failed: " + ex.Message);
-                HandleConnectionLost();
-            }
+                catch (Exception ex)
+                {
+                    Diag.Log("SETMONEY failed: " + ex.Message);
+                    Ui(HandleConnectionLost);
+                }
+            });
         }
 
         void SelectTab(int index)
@@ -1053,8 +1180,11 @@ namespace MarchenTrainer
 
         void SetStatusLabel(Label l, string text, bool error)
         {
+            if (l == null || l.IsDisposed) return;
             l.Text = text;
-            l.ForeColor = error ? Color.Firebrick : Color.DimGray;
+            l.ForeColor = error ? Theme.Error : Theme.Muted;
+            l.Invalidate();
+            l.Update();
         }
 
         void SetConnected(bool ok)
@@ -1062,6 +1192,7 @@ namespace MarchenTrainer
             connectionStatusKey = ok ? "status.connected" : "status.unconnected";
             UpdateConnectionLabel();
             btnConnect.Text = L.Get(ok ? "btn.disconnect_game" : "btn.connect_game");
+            if (btnConnect is ThemedButton) btnConnect.Invalidate();
             if (!ok)
             {
                 lblMoveNow.Text = L.Get("current.not_applied");
@@ -1078,25 +1209,27 @@ namespace MarchenTrainer
         {
             if (lblConnection == null || lblConnection.IsDisposed) return;
             lblConnection.Text = L.Get(connectionStatusKey);
-            if (connectionStatusKey == "status.connected") lblConnection.ForeColor = Color.LightGreen;
-            else if (connectionStatusKey == "status.connecting") lblConnection.ForeColor = Color.FromArgb(70, 95, 140);
-            else lblConnection.ForeColor = Color.FromArgb(170, 95, 20);
+            if (connectionStatusKey == "status.connected") lblConnection.ForeColor = Theme.StatusOnline;
+            else if (connectionStatusKey == "status.connecting") lblConnection.ForeColor = Theme.StatusConnecting;
+            else lblConnection.ForeColor = Theme.StatusOffline;
+            lblConnection.Invalidate();
+            lblConnection.Update();
         }
 
         void UpdateMoveStatusLabel()
         {
             if (lblMoveNow == null || lblMoveNow.IsDisposed) return;
-            if (!client.Connected) { lblMoveNow.Text = L.Get("move.status_not_connected"); return; }
+            if (!client.Connected) { SetStatusLabel(lblMoveNow, L.Get("move.status_not_connected"), false); return; }
             float v = (float)numMove.Value;
-            lblMoveNow.Text = Math.Abs(v - 1f) < 0.0001f ? L.Get("move.status_normal") : L.F("move.status_active", v.ToString("0.0"));
+            SetStatusLabel(lblMoveNow, Math.Abs(v - 1f) < 0.0001f ? L.Get("move.status_normal") : L.F("move.status_active", v.ToString("0.0")), false);
         }
 
         void UpdateTimeStatusLabel()
         {
             if (lblTimeNow == null || lblTimeNow.IsDisposed) return;
-            if (!client.Connected) { lblTimeNow.Text = L.Get("time.status_not_connected"); return; }
+            if (!client.Connected) { SetStatusLabel(lblTimeNow, L.Get("time.status_not_connected"), false); return; }
             float v = (float)numTime.Value;
-            lblTimeNow.Text = Math.Abs(v - 1f) < 0.0001f ? L.Get("time.status_normal") : L.F("time.status_active", v.ToString("0.0"));
+            SetStatusLabel(lblTimeNow, Math.Abs(v - 1f) < 0.0001f ? L.Get("time.status_normal") : L.F("time.status_active", v.ToString("0.0")), false);
         }
 
         string EnsureRuntimeFiles()
@@ -1165,35 +1298,51 @@ namespace MarchenTrainer
             btnConnect.Enabled = false;
             connectionStatusKey = "status.connecting";
             UpdateConnectionLabel();
+            if (btnConnect is ThemedButton) btnConnect.Invalidate();
+            btnConnect.Update();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Exception error = null;
+                try
+                {
+                    bool ok = client.Connect();
+                    if (!ok)
+                    {
+                        string dir = EnsureRuntimeFiles();
+                        Diag.Log("Runtime extracted to " + dir);
+                        string dll = Path.Combine(dir, "MarchenBootstrap.dll");
+                        string err = Native.Inject(gamePid, dll);
+                        Diag.Log("Inject result: " + (err ?? "OK"));
+                        if (!string.IsNullOrEmpty(err)) throw new Exception(err);
+                        for (int i = 0; i < 40 && !ok; i++)
+                        {
+                            Thread.Sleep(250);
+                            ok = client.Connect();
+                        }
+                        if (!ok) throw new Exception(L.Get("connect.backend_timeout"));
+                    }
+                }
+                catch (Exception ex) { error = ex; }
+                Ui(delegate { FinishConnect(gamePid, silent, error); });
+            });
+        }
+
+        void FinishConnect(int gamePid, bool silent, Exception ex)
+        {
             try
             {
-                bool ok = client.Connect();
-                if (!ok)
+                if (ex == null)
                 {
-                    string dir = EnsureRuntimeFiles();
-                    Diag.Log("Runtime extracted to " + dir);
-                    string dll = Path.Combine(dir, "MarchenBootstrap.dll");
-                    string err = Native.Inject(gamePid, dll);
-                    Diag.Log("Inject result: " + (err ?? "OK"));
-                    if (!string.IsNullOrEmpty(err)) throw new Exception(err);
-                    for (int i = 0; i < 40 && !ok; i++)
-                    {
-                        Thread.Sleep(250);
-                        ok = client.Connect();
-                    }
-                    if (!ok) throw new Exception(L.Get("connect.backend_timeout"));
+                    SetConnected(true);
+                    connectedPid = gamePid;
+                    catalogRequested = false;
+                    attrLoaded = false;
+                    ApplyGameTitleSuffix();
+                    Diag.Log("Connected");
+                    ApplyAllCurrent();
+                    OnTabChanged();
+                    return;
                 }
-                SetConnected(true);
-                connectedPid = gamePid;
-                catalogRequested = false;
-                attrLoaded = false;
-                ApplyGameTitleSuffix();
-                Diag.Log("Connected");
-                ApplyAllCurrent();
-                OnTabChanged();
-            }
-            catch (Exception ex)
-            {
                 Diag.Log("Connect failed: " + ex);
                 client.Disconnect();
                 SetConnected(false);
@@ -1219,6 +1368,7 @@ namespace MarchenTrainer
             {
                 busy = false;
                 btnConnect.Enabled = true;
+                if (btnConnect is ThemedButton) btnConnect.Invalidate();
             }
         }
 
@@ -1266,13 +1416,24 @@ namespace MarchenTrainer
         void SendToggle(string cmd, bool value)
         {
             if (!client.Connected) return;
-            try
+            string line = cmd + (value ? " 1" : " 0");
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                string resp = client.Send(cmd + (value ? " 1" : " 0"));
-                Diag.Log("Toggle " + cmd + "=" + (value ? "1" : "0") + " resp=" + resp);
-                if (!resp.StartsWith("OK")) AppDialog.Show(this, L.F("toggle.set_failed", resp), bgClientBitmap, iconBitmap);
-            }
-            catch (Exception ex) { Diag.Log("Toggle " + cmd + " failed: " + ex.Message); HandleConnectionLost(); if (ex is IOException) return; AppDialog.Show(this, L.F("toggle.send_failed", ex.Message), bgClientBitmap, iconBitmap); }
+                try
+                {
+                    string resp = client.Send(line);
+                    Diag.Log("Toggle " + cmd + "=" + (value ? "1" : "0") + " resp=" + resp);
+                    if (!resp.StartsWith("OK"))
+                        Ui(delegate { if (!IsDisposed) AppDialog.Show(this, L.F("toggle.set_failed", resp), bgClientBitmap, iconBitmap); });
+                }
+                catch (Exception ex)
+                {
+                    Diag.Log("Toggle " + cmd + " failed: " + ex.Message);
+                    Ui(HandleConnectionLost);
+                    if (!(ex is IOException))
+                        Ui(delegate { if (!IsDisposed) AppDialog.Show(this, L.F("toggle.send_failed", ex.Message), bgClientBitmap, iconBitmap); });
+                }
+            });
         }
 
         bool TryParseOneDecimal(string text, decimal min, decimal max, out decimal rounded)
@@ -1294,39 +1455,48 @@ namespace MarchenTrainer
         void ApplyTime()
         {
             float v = (float)numTime.Value;
-            if (!client.Connected) { lblTimeNow.Text = L.Get("time.status_not_connected"); return; }
-            try
+            if (!client.Connected) { SetStatusLabel(lblTimeNow, L.Get("time.status_not_connected"), false); return; }
+            UpdateTimeStatusLabel();
+            string payload = v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                client.Send("TIMEMULT " + v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
-                client.Send("TIMEON " + (Math.Abs(v - 1f) > 0.0001f ? "1" : "0"));
-                UpdateTimeStatusLabel();
-                Diag.Log("Time multiplier set to " + v.ToString("0.0"));
-            }
-            catch { HandleConnectionLost(); }
+                try
+                {
+                    client.Send("TIMEMULT " + payload);
+                    client.Send("TIMEON " + (Math.Abs(v - 1f) > 0.0001f ? "1" : "0"));
+                    Diag.Log("Time multiplier set to " + payload);
+                }
+                catch { Ui(HandleConnectionLost); }
+            });
         }
 
         void ApplyMove()
         {
             float v = (float)numMove.Value;
-            if (!client.Connected) { lblMoveNow.Text = L.Get("move.status_not_connected"); return; }
-            try
+            if (!client.Connected) { SetStatusLabel(lblMoveNow, L.Get("move.status_not_connected"), false); return; }
+            UpdateMoveStatusLabel();
+            string payload = v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                client.Send("MOVE " + v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
-                UpdateMoveStatusLabel();
-                Diag.Log("Move multiplier set to " + v.ToString("0.0"));
-            }
-            catch { HandleConnectionLost(); }
+                try
+                {
+                    client.Send("MOVE " + payload);
+                    Diag.Log("Move multiplier set to " + payload);
+                }
+                catch { Ui(HandleConnectionLost); }
+            });
         }
 
         void ApplyAllCurrent()
         {
-            try
+            int fastFish = chkFastFish.Checked ? 1 : 0;
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                client.Send("FASTFISH " + (chkFastFish.Checked ? "1" : "0"));
-                ApplyTime();
-                ApplyMove();
-            }
-            catch { HandleConnectionLost(); }
+                try { client.Send("FASTFISH " + fastFish); }
+                catch { Ui(HandleConnectionLost); }
+            });
+            ApplyTime();
+            ApplyMove();
         }
 
         void RefreshStatuses(bool showMessage)
@@ -1336,11 +1506,46 @@ namespace MarchenTrainer
                 if (showMessage) AppDialog.Show(this, L.Get("dialog.connect_first"), bgClientBitmap, iconBitmap);
                 return;
             }
+            if (statusLoading) return;
+            statusLoading = true;
+            SetStatusLabel(lblAttrStatus, L.Get("attr.loading"), false);
+            if (btnRefreshAttrs != null && !btnRefreshAttrs.IsDisposed)
+            {
+                btnRefreshAttrs.Enabled = false;
+                btnRefreshAttrs.Invalidate();
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<StatusInfo> list = null;
+                Exception error = null;
+                try { list = client.GetStatuses(); }
+                catch (Exception ex) { error = ex; }
+                Ui(delegate
+                {
+                    statusLoading = false;
+                    if (btnRefreshAttrs != null && !btnRefreshAttrs.IsDisposed)
+                    {
+                        btnRefreshAttrs.Enabled = true;
+                        btnRefreshAttrs.Invalidate();
+                    }
+                    if (IsDisposed || !client.Connected) return;
+                    if (error != null || list == null)
+                    {
+                        pendingAttrMessage = null;
+                        SetStatusLabel(lblAttrStatus, L.F("attr.load_failed", error == null ? "" : error.Message), true);
+                        Diag.Log("Status refresh failed: " + (error == null ? "null" : error.Message));
+                        return;
+                    }
+                    PopulateStatuses(list);
+                });
+            });
+        }
+
+        void PopulateStatuses(List<StatusInfo> list)
+        {
             bool redrawOff = false;
             try
             {
-                SetStatusLabel(lblAttrStatus, L.Get("attr.loading"), false);
-                List<StatusInfo> list = client.GetStatuses();
                 attrPanel.SuspendLayout();
                 try { attrPanel.CreateControl(); Native.SetRedraw(attrPanel.Handle, false); redrawOff = true; } catch { }
                 attrPanel.Controls.Clear();
@@ -1348,12 +1553,17 @@ namespace MarchenTrainer
                 {
                     Label none = new Label();
                     none.Text = L.Get("attr.empty_panel");
+                    none.UseMnemonic = false;
                     none.AutoSize = true;
-                    none.ForeColor = Color.DimGray;
+                    none.ForeColor = Theme.Muted;
+                    none.BackColor = Color.Transparent;
+                    none.Font = Theme.BodyFont;
                     none.Margin = new Padding(4, 10, 4, 10);
                     attrPanel.Controls.Add(none);
                     attrPanel.ResumeLayout(true);
                     if (redrawOff) { Native.SetRedraw(attrPanel.Handle, true); attrPanel.Invalidate(true); attrPanel.Update(); }
+                    attrLoaded = false;
+                    pendingAttrMessage = null;
                     SetStatusLabel(lblAttrStatus, L.Get("attr.empty_status"), true);
                     return;
                 }
@@ -1363,7 +1573,12 @@ namespace MarchenTrainer
                 attrPanel.ResumeLayout(true);
                 if (redrawOff) { Native.SetRedraw(attrPanel.Handle, true); attrPanel.Invalidate(true); attrPanel.Update(); }
                 attrLoaded = true;
-                SetStatusLabel(lblAttrStatus, L.F("attr.loaded", list.Count), false);
+                if (!string.IsNullOrEmpty(pendingAttrMessage))
+                {
+                    SetStatusLabel(lblAttrStatus, pendingAttrMessage, false);
+                    pendingAttrMessage = null;
+                }
+                else SetStatusLabel(lblAttrStatus, L.F("attr.loaded", list.Count), false);
                 Diag.Log("Statuses refreshed: " + list.Count);
             }
             catch (Exception ex)
@@ -1383,6 +1598,7 @@ namespace MarchenTrainer
         {
             Panel h = new Panel();
             h.Width = 890; h.Height = 30;
+            h.BackColor = Color.Transparent;
             string[] texts = new string[] { L.Get("attr.header_name"), L.Get("attr.header_current"), L.Get("attr.header_max"), L.Get("attr.header_action") };
             int[] xs = new int[] { 8, 240, 470, 710 };
             int[] ws = new int[] { 220, 180, 180, 120 };
@@ -1390,13 +1606,15 @@ namespace MarchenTrainer
             {
                 Label l = new Label();
                 l.Text = texts[i];
-                l.Font = new Font(Font, FontStyle.Bold);
+                l.Font = Theme.GroupFont;
+                l.ForeColor = Theme.GroupTitle;
+                l.BackColor = Color.Transparent;
                 l.Location = new Point(xs[i], 4);
                 l.Size = new Size(ws[i], 24);
                 h.Controls.Add(l);
             }
             attrPanel.Controls.Add(h);
-            Panel sep = new Panel(); sep.Width = 880; sep.Height = 1; sep.BackColor = Color.FromArgb(190, 208, 225); attrPanel.Controls.Add(sep);
+            Panel sep = new Panel(); sep.Width = 880; sep.Height = 1; sep.BackColor = Theme.RowLine; attrPanel.Controls.Add(sep);
         }
 
         void AdjustAttrRowWidths()
@@ -1415,22 +1633,26 @@ namespace MarchenTrainer
         {
             Panel row = new Panel();
             row.Width = 890; row.Height = 38;
+            row.BackColor = Theme.RowFill;
             Label name = new Label();
             name.Text = info.Name;
             name.Location = new Point(8, 8); name.Size = new Size(220, 24);
+            name.ForeColor = Theme.Text;
+            name.BackColor = Color.Transparent;
+            name.Font = Theme.BodyFont;
             row.Controls.Add(name);
 
-            NumericUpDown cur = new NumericUpDown();
+            ThemedNumericBox cur = new ThemedNumericBox();
             cur.DecimalPlaces = 0; cur.Minimum = 1; cur.Maximum = 999999;
             cur.Value = info.Id == 11 ? 100 : Math.Max(1, Math.Min(999999, info.Current));
-            cur.Location = new Point(240, 4); cur.Size = new Size(130, 28);
+            cur.Location = new Point(240, 5); cur.Size = new Size(130, 28);
             cur.Enabled = !info.IsPair;
             row.Controls.Add(cur);
 
-            NumericUpDown mx = new NumericUpDown();
+            ThemedNumericBox mx = new ThemedNumericBox();
             mx.DecimalPlaces = 0; mx.Minimum = 1; mx.Maximum = 999999;
             mx.Value = Math.Max(1, Math.Min(999999, info.Max));
-            mx.Location = new Point(470, 4); mx.Size = new Size(130, 28);
+            mx.Location = new Point(470, 5); mx.Size = new Size(130, 28);
             mx.Enabled = info.IsPair;
             row.Controls.Add(mx);
 
@@ -1441,63 +1663,79 @@ namespace MarchenTrainer
                 else name.Text = L.F("attr.value_limit_suffix", info.Name, info.Max);
             }
 
-            Button apply = new Button();
-            apply.Text = info.Id == 11 ? L.Get("btn.apply_exp") : (info.IsPair ? L.Get("btn.set_max") : L.Get("btn.apply")); apply.Size = new Size(96, 28); apply.Location = new Point(704, 3);
-            apply.FlatStyle = FlatStyle.Flat;
-            apply.BackColor = Color.FromArgb(244, 249, 252);
-            apply.FlatAppearance.BorderColor = Color.FromArgb(175, 195, 215);
+            ThemedButton apply = new ThemedButton();
+            apply.Kind = ThemeButtonKind.Secondary;
+            apply.Text = info.Id == 11 ? L.Get("btn.apply_exp") : (info.IsPair ? L.Get("btn.set_max") : L.Get("btn.apply"));
+            apply.Size = new Size(96, 28); apply.Location = new Point(704, 4);
             apply.Click += delegate { ApplyStatusRow(info, cur, mx); };
             row.Controls.Add(apply);
             attrPanel.Controls.Add(row);
-            Panel sep = new Panel(); sep.Width = 880; sep.Height = 1; sep.BackColor = Color.FromArgb(190, 208, 225); attrPanel.Controls.Add(sep);
+            Panel sep = new Panel(); sep.Width = 880; sep.Height = 1; sep.BackColor = Theme.RowLine; attrPanel.Controls.Add(sep);
         }
 
-        void ApplyStatusRow(StatusInfo info, NumericUpDown cur, NumericUpDown mx)
+        void ApplyStatusRow(StatusInfo info, ThemedNumericBox cur, ThemedNumericBox mx)
         {
-            try
+            int newCur = (int)cur.Value;
+            int newMax = (int)mx.Value;
+            if (newCur < 1 || (info.IsPair && newMax < 1)) { AppDialog.Show(this, L.Get("attr.min_value_error"), bgClientBitmap, iconBitmap); return; }
+            if (!client.Connected) { SetStatusLabel(lblAttrStatus, L.Get("dialog.connect_first"), true); return; }
+            Diag.Log("Apply status: id=" + info.Id + " name=" + info.Name + " currentField=" + newCur + " maxField=" + newMax + " pair=" + info.IsPair);
+            SetStatusLabel(lblAttrStatus, L.Get("attr.applying"), false);
+            int expGain = newCur;
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                int newCur = (int)cur.Value;
-                int newMax = (int)mx.Value;
-                if (newCur < 1 || (info.IsPair && newMax < 1)) { AppDialog.Show(this, L.Get("attr.min_value_error"), bgClientBitmap, iconBitmap); return; }
-                Diag.Log("Apply status: id=" + info.Id + " name=" + info.Name + " currentField=" + newCur + " maxField=" + newMax + " pair=" + info.IsPair);
-                if (info.Id == 11)
+                string fail = null;
+                string success = null;
+                bool disconnected = false;
+                try
                 {
-                    string re = client.Send("ADDEXP " + newCur);
-                    Diag.Log("ADDEXP " + newCur + " -> " + re);
-                    if (!re.StartsWith("OK")) { SetStatusLabel(lblAttrStatus, L.F("attr.add_exp_failed", re), true); return; }
-                    Thread.Sleep(500);
+                    if (info.Id == 11)
+                    {
+                        string re = client.Send("ADDEXP " + newCur);
+                        Diag.Log("ADDEXP " + newCur + " -> " + re);
+                        if (!re.StartsWith("OK")) fail = L.F("attr.add_exp_failed", re);
+                        else { Thread.Sleep(500); success = L.F("attr.exp_added", expGain); }
+                    }
+                    else if (info.IsPair)
+                    {
+                        string r = client.Send("SETSTAT " + info.MaxId + " " + newMax);
+                        Diag.Log("SETSTAT max id=" + info.MaxId + " value=" + newMax + " -> " + r);
+                        if (!r.StartsWith("OK")) fail = L.F("attr.set_max_failed", r);
+                        else { Thread.Sleep(160); success = L.F("attr.applied", info.Name); }
+                    }
+                    else
+                    {
+                        string r = client.Send("SETSTAT " + info.Id + " " + newCur);
+                        Diag.Log("SETSTAT id=" + info.Id + " value=" + newCur + " -> " + r);
+                        if (!r.StartsWith("OK")) fail = L.F("attr.set_failed", r);
+                        else { Thread.Sleep(info.Id == -2 ? 250 : 80); success = L.F("attr.applied", info.Name); }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Diag.Log("Apply status failed: " + ex.Message);
+                    fail = L.F("attr.apply_failed", ex.Message);
+                    disconnected = true;
+                }
+                Ui(delegate
+                {
+                    if (IsDisposed) return;
+                    if (fail != null)
+                    {
+                        SetStatusLabel(lblAttrStatus, fail, true);
+                        if (disconnected) HandleConnectionLost();
+                        return;
+                    }
+                    if (!client.Connected) return;
+                    pendingAttrMessage = success;
                     RefreshStatuses(false);
-                    SetStatusLabel(lblAttrStatus, L.F("attr.exp_added", newCur), false);
-                    return;
-                }
-                if (info.IsPair)
-                {
-                    string r = client.Send("SETSTAT " + info.MaxId + " " + newMax);
-                    Diag.Log("SETSTAT max id=" + info.MaxId + " value=" + newMax + " -> " + r);
-                    if (!r.StartsWith("OK")) { SetStatusLabel(lblAttrStatus, L.F("attr.set_max_failed", r), true); return; }
-                    Thread.Sleep(160);
-                }
-                else
-                {
-                    string r = client.Send("SETSTAT " + info.Id + " " + newCur);
-                    Diag.Log("SETSTAT id=" + info.Id + " value=" + newCur + " -> " + r);
-                    if (!r.StartsWith("OK")) { SetStatusLabel(lblAttrStatus, L.F("attr.set_failed", r), true); return; }
-                    Thread.Sleep(info.Id == -2 ? 250 : 80);
-                }
-                RefreshStatuses(false);
-                SetStatusLabel(lblAttrStatus, L.F("attr.applied", info.Name), false);
-            }
-            catch (Exception ex) { SetStatusLabel(lblAttrStatus, L.F("attr.apply_failed", ex.Message), true); Diag.Log("Apply status failed: " + ex.Message); }
+                });
+            });
         }
 
         void TryLoadCatalogSilently()
         {
-            try
-            {
-                SetStatusLabel(lblItemStatus, L.Get("item.loading"), false);
-                LoadCatalog(false);
-            }
-            catch { SetStatusLabel(lblItemStatus, L.Get("item.temp_load_failed"), true); }
+            LoadCatalog(false);
         }
 
         void LoadCatalog(bool showMessage)
@@ -1507,20 +1745,43 @@ namespace MarchenTrainer
                 if (showMessage) AppDialog.Show(this, L.Get("dialog.connect_first"), bgClientBitmap, iconBitmap);
                 return;
             }
-            try
+            if (catalogLoading) return;
+            catalogLoading = true;
+            if (btnReloadItems != null && !btnReloadItems.IsDisposed)
             {
-                catalog = client.GetCatalog();
-                catalog = catalog.OrderBy(x => x.Id).ToList();
-                RenderItemCategory();
-                SetStatusLabel(lblItemStatus, L.F("item.ready", catalog.Count), false);
-                Diag.Log("Catalog loaded: " + catalog.Count + " useful items");
+                btnReloadItems.Enabled = false;
+                btnReloadItems.Invalidate();
             }
-            catch (Exception ex)
+            SetStatusLabel(lblItemStatus, L.Get("item.loading"), false);
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                if (showMessage) AppDialog.Show(this, L.F("item.load_failed_dialog", ex.Message), bgClientBitmap, iconBitmap);
-                SetStatusLabel(lblItemStatus, L.F("item.load_failed_status", ex.Message), true);
-                Diag.Log("Catalog load failed: " + ex.Message);
-            }
+                List<ItemInfo> list = null;
+                Exception error = null;
+                try { list = client.GetCatalog().OrderBy(x => x.Id).ToList(); }
+                catch (Exception ex) { error = ex; }
+                Ui(delegate
+                {
+                    catalogLoading = false;
+                    if (btnReloadItems != null && !btnReloadItems.IsDisposed)
+                    {
+                        btnReloadItems.Enabled = true;
+                        btnReloadItems.Invalidate();
+                    }
+                    if (IsDisposed || !client.Connected) return;
+                    if (error != null || list == null)
+                    {
+                        string msg = error == null ? "" : error.Message;
+                        if (showMessage) AppDialog.Show(this, L.F("item.load_failed_dialog", msg), bgClientBitmap, iconBitmap);
+                        SetStatusLabel(lblItemStatus, L.F("item.load_failed_status", msg), true);
+                        Diag.Log("Catalog load failed: " + msg);
+                        return;
+                    }
+                    catalog = list;
+                    RenderItemCategory();
+                    SetStatusLabel(lblItemStatus, L.F("item.ready", catalog.Count), false);
+                    Diag.Log("Catalog loaded: " + catalog.Count + " useful items");
+                });
+            });
         }
 
         string CategoryNameForType(int type)
@@ -1583,16 +1844,29 @@ namespace MarchenTrainer
             }
             int qty = (int)numQty.Value;
             Diag.Log("Add item requested: id=" + it.Id + " name=" + it.Name + " qty=" + qty);
-            try
+            SetStatusLabel(lblItemStatus, L.Get("item.adding"), false);
+            ThreadPool.QueueUserWorkItem(delegate
             {
-                string resp = client.Send("ADDITEM " + it.Id + " " + qty);
-                Diag.Log("ADDITEM " + it.Id + " x" + qty + " -> " + resp);
-                if (resp.StartsWith("OK"))
-                    SetStatusLabel(lblItemStatus, L.F("item.add_success", it.Name, it.Id, qty), false);
-                else
-                    SetStatusLabel(lblItemStatus, L.Get("item.add_failed_limit"), true);
-            }
-            catch (Exception ex) { SetStatusLabel(lblItemStatus, L.F("item.add_failed_error", ex.Message), true); Diag.Log("Add item failed: " + ex.Message); }
+                string resp = null;
+                Exception error = null;
+                try
+                {
+                    resp = client.Send("ADDITEM " + it.Id + " " + qty);
+                    Diag.Log("ADDITEM " + it.Id + " x" + qty + " -> " + resp);
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                    Diag.Log("Add item failed: " + ex.Message);
+                }
+                Ui(delegate
+                {
+                    if (IsDisposed || !client.Connected) return;
+                    if (error != null) SetStatusLabel(lblItemStatus, L.F("item.add_failed_error", error.Message), true);
+                    else if (resp != null && resp.StartsWith("OK")) SetStatusLabel(lblItemStatus, L.F("item.add_success", it.Name, it.Id, qty), false);
+                    else SetStatusLabel(lblItemStatus, L.Get("item.add_failed_limit"), true);
+                });
+            });
         }
 
         string UiSettingsPath { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "trainer_ui.ini"); } }

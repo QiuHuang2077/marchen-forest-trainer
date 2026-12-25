@@ -86,7 +86,7 @@ foreach ($name in @("MarchenBootstrap.dll", "MarchenHelperV15.dll", "0Harmony.dl
 }
 $argsExe += "/resource:$(Join-Path $assetDir 'background.jpg'),bg.jpg"
 $argsExe += "/resource:$(Join-Path $assetDir 'icon.png'),icon.png"
-$argsExe += "/resource:$(Join-Path $assetDir 'bilibili.jpg'),bili.jpg"
+$argsExe += "/resource:$(Join-Path $assetDir 'rickroll.jpg'),rickroll.jpg"
 $argsExe += "/resource:$(Join-Path $assetDir 'flag_zh.png'),flag_zh.png"
 $argsExe += "/resource:$(Join-Path $assetDir 'flag_tw.png'),flag_tw.png"
 $argsExe += "/resource:$(Join-Path $assetDir 'flag_en.png'),flag_en.png"
@@ -103,12 +103,13 @@ $argsExe += @(
     (Join-Path $root "src\Trainer\Native.cs"),
     (Join-Path $root "src\Trainer\HelperClient.cs"),
     (Join-Path $root "src\Trainer\ItemGridControl.cs"),
-    (Join-Path $root "src\Trainer\RainbowIconButton.cs"),
     (Join-Path $root "src\Trainer\FlatIconButton.cs"),
     (Join-Path $root "src\Trainer\BufferedFlowLayoutPanel.cs"),
     (Join-Path $root "src\Trainer\TabHeaderButton.cs"),
     (Join-Path $root "src\Trainer\Localization.cs"),
     (Join-Path $root "src\Trainer\ScrollingLabel.cs"),
+    (Join-Path $root "src\Trainer\Theme.cs"),
+    (Join-Path $root "src\Trainer\ThemedControls.cs"),
     (Join-Path $root "src\Trainer\AppDialog.cs"),
     (Join-Path $root "src\Trainer\AssemblyInfo.cs"),
     (Join-Path $root "src\Trainer\MainForm.cs")

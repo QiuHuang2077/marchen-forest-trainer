@@ -49,11 +49,9 @@ namespace MarchenTrainer
             base.OnPaint(e);
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Rectangle box = new Rectangle(1, 1, Width - 3, Height - 3);
-            using (SolidBrush bg = new SolidBrush(hovered ? Color.FromArgb(86, 255, 255, 255) : Color.FromArgb(34, 255, 255, 255)))
-                g.FillRectangle(bg, box);
-            using (Pen pen = new Pen(hovered ? Color.FromArgb(125, 85, 115, 165) : Color.FromArgb(80, 90, 110), hovered ? 1.4f : 1f))
-                g.DrawRectangle(pen, box);
+            Rectangle box = new Rectangle(0, 0, Width - 1, Height - 1);
+            Theme.FillRounded(g, box, 8, hovered ? Theme.IconFillHover : Theme.IconFill);
+            Theme.DrawRounded(g, box, 8, hovered ? Theme.Accent : Theme.IconBorder, hovered ? 1.5f : 1.1f);
             if (icon != null)
             {
                 int s = Math.Min(22, Math.Min(Width, Height) - 8);

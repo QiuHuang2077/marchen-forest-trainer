@@ -62,16 +62,17 @@ namespace MarchenTrainer
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(1, 1, Width - 3, Height - 3);
-            using (GraphicsPath path = RoundedRect(r, 7))
+            if (selected)
             {
-                Color fill = selected
-                    ? Color.FromArgb(236, 255, 255, 255)
-                    : (hovered ? Color.FromArgb(175, 246, 251, 253) : Color.FromArgb(128, 244, 249, 252));
-                using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, path);
-                Color border = selected ? Color.FromArgb(120, 130, 165, 215) : Color.FromArgb(105, 155, 178, 200);
-                using (Pen p = new Pen(border, selected ? 1.5f : 1f)) g.DrawPath(p, path);
+                Theme.FillRounded(g, new Rectangle(0, 2, Width - 1, Height - 3), 9, Theme.CardShadowSoft);
+                Theme.FillRounded(g, r, 9, Theme.Accent);
             }
-            TextRenderer.DrawText(g, Text, Font, r, selected ? Color.FromArgb(28, 38, 58) : Color.FromArgb(54, 68, 88),
+            else if (hovered)
+            {
+                Theme.FillRounded(g, r, 9, Theme.TabHover);
+            }
+            Font f = selected ? Theme.TabBoldFont : Font;
+            TextRenderer.DrawText(g, Text, f, r, selected ? Theme.TabActiveText : Theme.TabInactive,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 

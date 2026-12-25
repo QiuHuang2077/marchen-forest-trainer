@@ -24,8 +24,8 @@ namespace MarchenTrainer
                      ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
             TabStop = false;
-            Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Regular, GraphicsUnit.Pixel);
-            ForeColor = Color.FromArgb(46, 62, 84);
+            Font = Theme.SmallFont;
+            ForeColor = Theme.VersionText;
             timer.Interval = 35;
             timer.Tick += delegate
             {
@@ -83,11 +83,11 @@ namespace MarchenTrainer
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle box = new Rectangle(0, 1, Width - 1, Height - 3);
-            using (GraphicsPath path = RoundedRect(box, 6))
+            using (GraphicsPath path = RoundedRect(box, 8))
             {
-                using (SolidBrush bg = new SolidBrush(Color.FromArgb(175, 255, 255, 255)))
+                using (SolidBrush bg = new SolidBrush(Theme.VersionFill))
                     g.FillPath(bg, path);
-                using (Pen pen = new Pen(Color.FromArgb(105, 160, 182, 204), 1f))
+                using (Pen pen = new Pen(Theme.VersionBorder, 1f))
                     g.DrawPath(pen, path);
                 Region oldClip = g.Clip;
                 g.SetClip(path);

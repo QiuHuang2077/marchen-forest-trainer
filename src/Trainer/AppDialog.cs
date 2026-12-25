@@ -21,7 +21,7 @@ namespace MarchenTrainer
             ClientSize = new Size(480, 270);
             MinimumSize = new Size(480, 270);
             MaximumSize = new Size(480, 270);
-            BackColor = Color.FromArgb(230, 242, 246);
+            BackColor = Theme.PageFallback;
             KeyPreview = true;
             if (background != null)
             {
@@ -63,7 +63,7 @@ namespace MarchenTrainer
             Paint += delegate(object sender, PaintEventArgs e)
             {
                 using (GraphicsPath path = RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), 12))
-                using (Pen pen = new Pen(Color.FromArgb(150, 112, 138, 168), 1.4f))
+                using (Pen pen = new Pen(Theme.DialogBorder, 1.4f))
                     e.Graphics.DrawPath(pen, path);
             };
             UpdateRoundedRegion();
@@ -132,12 +132,12 @@ namespace MarchenTrainer
                 Rectangle r = ClientRectangle;
                 TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                                         TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
-                Color halo = Color.FromArgb(225, 255, 255, 255);
+                Color halo = Color.FromArgb(235, 255, 249, 232);
                 TextRenderer.DrawText(g, Text, Font, new Rectangle(r.X - 1, r.Y, r.Width, r.Height), halo, flags);
                 TextRenderer.DrawText(g, Text, Font, new Rectangle(r.X + 1, r.Y, r.Width, r.Height), halo, flags);
                 TextRenderer.DrawText(g, Text, Font, new Rectangle(r.X, r.Y - 1, r.Width, r.Height), halo, flags);
                 TextRenderer.DrawText(g, Text, Font, new Rectangle(r.X, r.Y + 1, r.Width, r.Height), halo, flags);
-                TextRenderer.DrawText(g, Text, Font, r, Color.FromArgb(28, 40, 60), flags);
+                TextRenderer.DrawText(g, Text, Font, r, Theme.Text, flags);
             }
         }
 
@@ -165,13 +165,13 @@ namespace MarchenTrainer
                 Rectangle r = new Rectangle(2, 2, Width - 5, Height - 5);
                 using (GraphicsPath p = RoundedRect(r, 7))
                 {
-                    using (SolidBrush b = new SolidBrush(hovered ? Color.FromArgb(235, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255)))
+                    using (SolidBrush b = new SolidBrush(hovered ? Theme.IconFillHover : Theme.IconFill))
                         g.FillPath(b, p);
-                    using (Pen pen = new Pen(Color.FromArgb(hovered ? 180 : 105, 82, 104, 134), 1f))
+                    using (Pen pen = new Pen(hovered ? Theme.Accent : Theme.IconBorder, 1f))
                         g.DrawPath(pen, p);
                 }
                 float cx = Width / 2f, cy = Height / 2f, d = 5f;
-                using (Pen x = new Pen(hovered ? Color.FromArgb(190, 45, 70, 105) : Color.FromArgb(230, 42, 58, 82), 1.8f))
+                using (Pen x = new Pen(Theme.WindowCtl, 1.8f))
                 {
                     x.StartCap = LineCap.Round;
                     x.EndCap = LineCap.Round;

@@ -35,7 +35,7 @@ namespace MarchenTrainer
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
                      ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.FromArgb(220, 255, 255, 255);
+            BackColor = Color.Transparent;
             TabStop = false;
 
             vbar.Dock = DockStyle.Right;
@@ -131,11 +131,14 @@ namespace MarchenTrainer
             base.OnPaint(e);
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            Theme.FillRounded(g, new Rectangle(0, 0, Width - 1, Height - 2), 14, Theme.CardShadow);
+            Theme.FillRounded(g, new Rectangle(0, 0, Width - 1, Height - 3), 14, Theme.CardFill);
+            Theme.DrawRounded(g, new Rectangle(0, 0, Width - 1, Height - 3), 14, Theme.CardBorder, 1f);
             g.SetClip(new Rectangle(0, 0, ContentWidth, ClientSize.Height));
             if (entries.Count == 0)
             {
                 Rectangle er = new Rectangle(pad + 4, pad + 8, Math.Max(100, ContentWidth - pad * 2 - 16), 30);
-                TextRenderer.DrawText(g, L.Get("item.empty"), Font, er, Color.FromArgb(90, 100, 115),
+                TextRenderer.DrawText(g, L.Get("item.empty"), Font, er, Theme.Muted,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 return;
             }
@@ -145,15 +148,15 @@ namespace MarchenTrainer
                 Rectangle dr = new Rectangle(r.X, r.Y - scrollY, r.Width, r.Height);
                 if (dr.Bottom < -4 || dr.Top > ClientSize.Height + 4) continue;
                 bool hot = i == hoverIndex;
-                using (GraphicsPath path = RoundedRect(dr, 5))
-                using (SolidBrush fill = new SolidBrush(hot ? Color.FromArgb(238, 232, 244, 255) : Color.FromArgb(232, 251, 252, 254)))
-                using (Pen border = new Pen(hot ? Color.FromArgb(110, 150, 230) : Color.FromArgb(190, 205, 225), hot ? 1.6f : 1f))
+                using (GraphicsPath path = RoundedRect(dr, 8))
+                using (SolidBrush fill = new SolidBrush(hot ? Theme.ItemHover : Theme.ItemFill))
+                using (Pen border = new Pen(hot ? Theme.Accent : Theme.ItemBorder, hot ? 1.6f : 1f))
                 {
                     g.FillPath(fill, path);
                     g.DrawPath(border, path);
                 }
                 Rectangle tr = new Rectangle(dr.X + 9, dr.Y, dr.Width - 16, dr.Height);
-                TextRenderer.DrawText(g, entries[i].Label, Font, tr, Color.FromArgb(30, 40, 60),
+                TextRenderer.DrawText(g, entries[i].Label, Font, tr, Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
         }
