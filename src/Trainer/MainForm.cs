@@ -18,6 +18,7 @@ namespace MarchenTrainer
         const string RuntimeVersion = "runtime_v15";
         const int AcornCurrencyId = 0;
         const int SilverCurrencyId = 2;
+        const int BattlePointsCurrencyId = 4;
         const string RepoUrl = "https://github.com/QiuHuang2077/marchen-forest-trainer";
         class TextBinding { public Control Control; public string Key; }
         readonly List<TextBinding> textBindings = new List<TextBinding>();
@@ -76,6 +77,9 @@ namespace MarchenTrainer
         ThemedFootnote footMain;
         RoundedPanel tabTrack;
         RoundedPanel attrHeadBg, itemHeadBg;
+        ThemedNumericBox numBattlePoints;
+        ThemedButton btnApplyBattlePoints;
+        int battlePointsValue = 0;
         Button btnRefreshAttrs, btnReloadItems;
         ThemedTextBox txtSearch;
         Label lblItemStatus;
@@ -855,12 +859,12 @@ namespace MarchenTrainer
             Bind(btnRefreshAttrs, "btn.refresh_attr");
             btnRefreshAttrs.Size = new Size(120, 32);
             btnRefreshAttrs.Location = new Point(870, 6);
-            btnRefreshAttrs.Click += delegate { RefreshStatuses(true); };
+            btnRefreshAttrs.Click += delegate { RefreshStatuses(true); LoadCurrencies(false); };
             attrHeadBg.Controls.Add(btnRefreshAttrs);
 
             attrPanel = new BufferedFlowLayoutPanel();
             attrPanel.Location = new Point(22, 58);
-            attrPanel.Size = new Size(948, 575);
+            attrPanel.Size = new Size(948, 422);
             attrPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             attrPanel.AutoScroll = true;
             attrPanel.FlowDirection = FlowDirection.TopDown;
@@ -1092,9 +1096,10 @@ namespace MarchenTrainer
             {
                 LoadCurrencies(false);
             }
-            else if (currentTab == 1 && !attrLoaded)
+            else if (currentTab == 1)
             {
-                RefreshStatuses(false);
+                LoadCurrencies(false);
+                if (!attrLoaded) RefreshStatuses(false);
             }
             else if (currentTab == 2 && !catalogRequested)
             {
@@ -1134,6 +1139,15 @@ namespace MarchenTrainer
                         decimal v = Math.Max(0m, Math.Min(999999999m, (decimal)c.Value));
                         if (c.Id == AcornCurrencyId) numAcorn.Value = v;
                         else if (c.Id == SilverCurrencyId) numCoin.Value = v;
+                        else if (c.Id == BattlePointsCurrencyId)
+                        {
+                            battlePointsValue = (int)v;
+                            if (numBattlePoints != null && !numBattlePoints.IsDisposed)
+                            {
+                                numBattlePoints.Value = v;
+                                numBattlePoints.Invalidate();
+                            }
+                        }
                     }
                     syncingMoney = false;
                     numAcorn.Invalidate();
@@ -1163,6 +1177,55 @@ namespace MarchenTrainer
                     Diag.Log("SETMONEY failed: " + ex.Message);
                     Ui(HandleConnectionLost);
                 }
+            });
+        }
+
+        void ApplyBattlePoints()
+        {
+            if (!client.Connected)
+            {
+                AppDialog.Show(this, L.Get("dialog.connect_first"), bgClientBitmap, iconBitmap);
+                return;
+            }
+            if (numBattlePoints == null || numBattlePoints.IsDisposed) return;
+            int value = (int)numBattlePoints.Value;
+            Diag.Log("SETMONEY id=" + BattlePointsCurrencyId + " (battle points) value=" + value);
+            SetStatusLabel(lblAttrStatus, L.Get("attr.applying"), false);
+            if (btnApplyBattlePoints != null && !btnApplyBattlePoints.IsDisposed)
+            {
+                btnApplyBattlePoints.Enabled = false;
+                btnApplyBattlePoints.Invalidate();
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string resp = null;
+                Exception error = null;
+                try { resp = client.Send("SETMONEY " + BattlePointsCurrencyId + " " + value); }
+                catch (Exception ex) { error = ex; Diag.Log("SETMONEY battle points failed: " + ex.Message); }
+                Ui(delegate
+                {
+                    if (btnApplyBattlePoints != null && !btnApplyBattlePoints.IsDisposed)
+                    {
+                        btnApplyBattlePoints.Enabled = true;
+                        btnApplyBattlePoints.Invalidate();
+                    }
+                    if (IsDisposed) return;
+                    if (error != null)
+                    {
+                        SetStatusLabel(lblAttrStatus, L.F("attr.battle_points_failed", error.Message), true);
+                        return;
+                    }
+                    if (resp != null && resp.StartsWith("OK"))
+                    {
+                        battlePointsValue = value;
+                        Diag.Log("SETMONEY battle points -> " + resp);
+                        SetStatusLabel(lblAttrStatus, L.F("attr.battle_points_applied", value), false);
+                    }
+                    else
+                    {
+                        SetStatusLabel(lblAttrStatus, L.F("attr.battle_points_failed", resp ?? ""), true);
+                    }
+                });
             });
         }
 
@@ -1568,7 +1631,17 @@ namespace MarchenTrainer
                     return;
                 }
                 AddAttrHeader();
-                foreach (StatusInfo info in list) AddAttrRow(info);
+                bool battleRowAdded = false;
+                foreach (StatusInfo info in list)
+                {
+                    AddAttrRow(info);
+                    if (!battleRowAdded && info.Id == 12)
+                    {
+                        AddBattlePointsRow();
+                        battleRowAdded = true;
+                    }
+                }
+                if (!battleRowAdded) AddBattlePointsRow();
                 AdjustAttrRowWidths();
                 attrPanel.ResumeLayout(true);
                 if (redrawOff) { Native.SetRedraw(attrPanel.Handle, true); attrPanel.Invalidate(true); attrPanel.Update(); }
@@ -1631,6 +1704,8 @@ namespace MarchenTrainer
 
         void AddAttrRow(StatusInfo info)
         {
+            bool isTp = info.Id == 14;
+            bool isPair = info.IsPair && !isTp;
             Panel row = new Panel();
             row.Width = 890; row.Height = 38;
             row.BackColor = Theme.RowFill;
@@ -1643,20 +1718,24 @@ namespace MarchenTrainer
             row.Controls.Add(name);
 
             ThemedNumericBox cur = new ThemedNumericBox();
-            cur.DecimalPlaces = 0; cur.Minimum = 1; cur.Maximum = 999999;
-            cur.Value = info.Id == 11 ? 100 : Math.Max(1, Math.Min(999999, info.Current));
+            cur.DecimalPlaces = 0; cur.Minimum = 1;
+            cur.Maximum = isTp ? 10 : 999999;
+            if (isTp) cur.Value = Math.Max(1, Math.Min(10, info.Current));
+            else cur.Value = info.Id == 11 ? 100 : Math.Max(1, Math.Min(999999, info.Current));
             cur.Location = new Point(240, 5); cur.Size = new Size(130, 28);
-            cur.Enabled = !info.IsPair;
+            cur.Enabled = isTp || !info.IsPair;
             row.Controls.Add(cur);
 
             ThemedNumericBox mx = new ThemedNumericBox();
-            mx.DecimalPlaces = 0; mx.Minimum = 1; mx.Maximum = 999999;
-            mx.Value = Math.Max(1, Math.Min(999999, info.Max));
+            mx.DecimalPlaces = 0; mx.Minimum = 1;
+            mx.Maximum = isTp ? 10 : 999999;
+            mx.Value = isTp ? 10 : Math.Max(1, Math.Min(999999, info.Max));
             mx.Location = new Point(470, 5); mx.Size = new Size(130, 28);
-            mx.Enabled = info.IsPair;
+            mx.Enabled = isPair;
             row.Controls.Add(mx);
 
-            if (!info.IsPair)
+            if (isTp) name.Text = L.F("attr.value_limit_suffix", info.Name, 10);
+            else if (!info.IsPair)
             {
                 if (info.Id == -2) name.Text = L.F("attr.level_suffix", info.Max);
                 else if (info.Id == 11) name.Text = L.F("attr.exp_label", info.Max);
@@ -1665,7 +1744,7 @@ namespace MarchenTrainer
 
             ThemedButton apply = new ThemedButton();
             apply.Kind = ThemeButtonKind.Secondary;
-            apply.Text = info.Id == 11 ? L.Get("btn.apply_exp") : (info.IsPair ? L.Get("btn.set_max") : L.Get("btn.apply"));
+            apply.Text = info.Id == 11 ? L.Get("btn.apply_exp") : L.Get("btn.apply");
             apply.Size = new Size(96, 28); apply.Location = new Point(704, 4);
             apply.Click += delegate { ApplyStatusRow(info, cur, mx); };
             row.Controls.Add(apply);
@@ -1673,11 +1752,53 @@ namespace MarchenTrainer
             Panel sep = new Panel(); sep.Width = 880; sep.Height = 1; sep.BackColor = Theme.RowLine; attrPanel.Controls.Add(sep);
         }
 
+        void AddBattlePointsRow()
+        {
+            Panel row = new Panel();
+            row.Width = 890; row.Height = 38;
+            row.BackColor = Theme.RowFill;
+            Label name = new Label();
+            name.Text = L.Get("attr.battle_points_label");
+            name.Location = new Point(8, 8); name.Size = new Size(220, 24);
+            name.ForeColor = Theme.Text;
+            name.BackColor = Color.Transparent;
+            name.Font = Theme.BodyFont;
+            row.Controls.Add(name);
+
+            ThemedNumericBox box = new ThemedNumericBox();
+            box.DecimalPlaces = 0; box.Minimum = 0; box.Maximum = 999999999;
+            box.Value = Math.Max(0, Math.Min(999999999, battlePointsValue));
+            box.Location = new Point(240, 5); box.Size = new Size(130, 28);
+            row.Controls.Add(box);
+            numBattlePoints = box;
+
+            Label max = new Label();
+            max.Text = "—";
+            max.Location = new Point(470, 8); max.Size = new Size(130, 24);
+            max.ForeColor = Theme.Muted;
+            max.BackColor = Color.Transparent;
+            max.Font = Theme.BodyFont;
+            row.Controls.Add(max);
+
+            ThemedButton apply = new ThemedButton();
+            apply.Kind = ThemeButtonKind.Secondary;
+            apply.Text = L.Get("btn.apply");
+            apply.Size = new Size(96, 28); apply.Location = new Point(704, 4);
+            apply.Click += delegate { ApplyBattlePoints(); };
+            row.Controls.Add(apply);
+            btnApplyBattlePoints = apply;
+
+            attrPanel.Controls.Add(row);
+            Panel sep = new Panel(); sep.Width = 880; sep.Height = 1; sep.BackColor = Theme.RowLine; attrPanel.Controls.Add(sep);
+        }
+
         void ApplyStatusRow(StatusInfo info, ThemedNumericBox cur, ThemedNumericBox mx)
         {
+            bool isTp = info.Id == 14;
             int newCur = (int)cur.Value;
-            int newMax = (int)mx.Value;
-            if (newCur < 1 || (info.IsPair && newMax < 1)) { AppDialog.Show(this, L.Get("attr.min_value_error"), bgClientBitmap, iconBitmap); return; }
+            int newMax = isTp ? 10 : (int)mx.Value;
+            if (isTp) newCur = Math.Max(1, Math.Min(10, newCur));
+            if (newCur < 1 || (info.IsPair && !isTp && newMax < 1)) { AppDialog.Show(this, L.Get("attr.min_value_error"), bgClientBitmap, iconBitmap); return; }
             if (!client.Connected) { SetStatusLabel(lblAttrStatus, L.Get("dialog.connect_first"), true); return; }
             Diag.Log("Apply status: id=" + info.Id + " name=" + info.Name + " currentField=" + newCur + " maxField=" + newMax + " pair=" + info.IsPair);
             SetStatusLabel(lblAttrStatus, L.Get("attr.applying"), false);
@@ -1695,6 +1816,19 @@ namespace MarchenTrainer
                         Diag.Log("ADDEXP " + newCur + " -> " + re);
                         if (!re.StartsWith("OK")) fail = L.F("attr.add_exp_failed", re);
                         else { Thread.Sleep(500); success = L.F("attr.exp_added", expGain); }
+                    }
+                    else if (isTp)
+                    {
+                        string rm = client.Send("SETSTAT " + info.MaxId + " 10");
+                        Diag.Log("SETSTAT tp max id=" + info.MaxId + " value=10 -> " + rm);
+                        if (!rm.StartsWith("OK")) fail = L.F("attr.set_max_failed", rm);
+                        else
+                        {
+                            string r = client.Send("SETSTAT " + info.Id + " " + newCur);
+                            Diag.Log("SETSTAT tp id=" + info.Id + " value=" + newCur + " -> " + r);
+                            if (!r.StartsWith("OK")) fail = L.F("attr.set_failed", r);
+                            else { Thread.Sleep(120); success = L.F("attr.applied", info.Name); }
+                        }
                     }
                     else if (info.IsPair)
                     {

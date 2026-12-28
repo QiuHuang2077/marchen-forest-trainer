@@ -13,7 +13,7 @@ This project does not include the game itself. All game-related assets and copyr
 - **Fast Fishing**: hold the action key to always succeed and skip the bobber and direction checks; disable it to restore the original fishing flow.
 - **Mylne Movement Speed Multiplier**: 1.0–5.0, applied immediately.
 - **Global Game Time Multiplier**: 0.5–5.0, applied to global game time without affecting pause or menus.
-- **Mylne Attribute Editing**: HP, Food and TP support changing only the maximum; Attack, Defense, Agility, Luck, AP, Level and EXP can be edited. EXP shows the amount needed for the next level and provides an add-EXP action.
+- **Mylne Attribute Editing**: supports editing Level, HP, Food, Attack, Defense, Agility, Luck, TP, AP, EXP and Battle Points
 - **All Items**: browse by category, search, choose an amount and add items; hover to see item descriptions.
 - **Currency Editing**: enter Acorn and Silver Coin amounts on the first page to set them directly.
 - **Infinite Holy Water**: keeps the Holy Water effect active while enabled; after disabling, it remains for 5 seconds.
