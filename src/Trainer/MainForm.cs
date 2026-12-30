@@ -19,7 +19,7 @@ namespace MarchenTrainer
         const int AcornCurrencyId = 0;
         const int SilverCurrencyId = 2;
         const int BattlePointsCurrencyId = 4;
-        const string RepoUrl = "https://github.com/QiuHuang2077/marchen-forest-trainer";
+        const string RepoUrl = "https://github.com/QiuHuang2007/marchen-forest-trainer";
         class TextBinding { public Control Control; public string Key; }
         readonly List<TextBinding> textBindings = new List<TextBinding>();
         string connectionStatusKey = "status.unconnected";
@@ -526,7 +526,7 @@ namespace MarchenTrainer
                     {
                         wc.Headers["User-Agent"] = "MarchenTrainer";
                         wc.Encoding = Encoding.UTF8;
-                        string json = wc.DownloadString("https://api.github.com/repos/QiuHuang2077/marchen-forest-trainer/releases/latest");
+                        string json = wc.DownloadString("https://api.github.com/repos/QiuHuang2007/marchen-forest-trainer/releases/latest");
                         Match m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
                         if (m.Success) tag = m.Groups[1].Value.TrimStart('v', 'V');
                     }
